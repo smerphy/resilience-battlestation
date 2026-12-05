@@ -1,0 +1,24 @@
+# Example connector definitions for the synthetic bank.
+# Apply with: battlestation connectors-apply data/synthetic-bank/discovery/connectors.yaml
+connectors:
+  - name: backstage
+    kind: backstage
+    # review: every difference waits for a person. auto: additions, and changes
+    # to records the connector created, are applied without review.
+    mode: review
+    interval: 6h
+    # Where the server finds the token. The token itself is never stored.
+    secret_ref: env:BACKSTAGE_TOKEN
+    config:
+      base_url: https://backstage.haldenvale.example
+
+  - name: aws-production
+    kind: aws_config
+    mode: review
+    interval: 24h
+    # Uses the AWS default credential chain. Needs config:SelectResourceConfig,
+    # or config:SelectAggregateResourceConfig when an aggregator is set.
+    config:
+      region: eu-west-2
+      aggregator: organisation
+      tag_attributes: [service, owner]

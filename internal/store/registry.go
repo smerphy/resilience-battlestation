@@ -598,6 +598,11 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
+// Audit appends one entry to the audit log inside the caller's transaction.
+func Audit(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, actor, action, subjectType, subjectID string, detail map[string]any) error {
+	return audit(ctx, tx, tenantID, actor, action, subjectType, subjectID, detail)
+}
+
 // RecordAudit appends one entry to the tenant's audit log, for events that
 // change nothing else, such as generating evidence.
 func (s *Store) RecordAudit(ctx context.Context, tenantID uuid.UUID, actor, action, subjectType, subjectID string, detail map[string]any) error {

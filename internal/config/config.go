@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 
@@ -37,6 +38,10 @@ type Server struct {
 	DevToken       string
 	// DevApproverToken is an optional second development identity.
 	DevApproverToken string
+	// DriftWebhookURL, when set, is told when discovery finds differences.
+	DriftWebhookURL string
+	// DiscoveryScheduler runs connectors on their intervals inside the server.
+	DiscoveryScheduler bool
 }
 
 const minDevTokenLength = 32
@@ -89,6 +94,14 @@ func LoadServer() (Server, error) {
 		OIDCScopes:       envOr("BATTLESTATION_OIDC_SCOPES", "openid profile email"),
 		OIDCRolesClaim:   envOr("BATTLESTATION_OIDC_ROLES_CLAIM", "roles"),
 		DevApproverToken: os.Getenv("BATTLESTATION_DEV_APPROVER_TOKEN"),
+
+		DriftWebhookURL:    os.Getenv("BATTLESTATION_DRIFT_WEBHOOK_URL"),
+		DiscoveryScheduler: envOr("BATTLESTATION_DISCOVERY_SCHEDULER", "on") != "off",
+	}
+	if cfg.DriftWebhookURL != "" {
+		if u, err := url.Parse(cfg.DriftWebhookURL); err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+			return Server{}, errors.New("BATTLESTATION_DRIFT_WEBHOOK_URL must be an http or https URL")
+		}
 	}
 	if cfg.OIDCRoleMap, err = parseRoleMap(os.Getenv("BATTLESTATION_OIDC_ROLE_MAP")); err != nil {
 		return Server{}, err

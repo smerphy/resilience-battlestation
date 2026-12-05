@@ -371,6 +371,7 @@ textarea {
 }
 .badge.ibs,
 .badge.decision-approved,
+.badge.run-succeeded,
 .badge.attestation-current {
   background: var(--status-good-bg);
 }
@@ -382,6 +383,7 @@ textarea {
   background: var(--status-warning-bg);
 }
 .badge.severity-critical,
+.badge.run-failed,
 .badge.decision-rejected {
   background: var(--status-critical-bg);
 }
@@ -739,4 +741,36 @@ textarea {
 .finding-path {
   color: var(--text-secondary);
   overflow-wrap: anywhere;
+}
+
+/* Discovery */
+.section-title {
+  font-size: 16px;
+  margin-top: 20px;
+  margin-bottom: 8px;
+}
+.table-card {
+  padding: 4px 8px;
+  overflow-x: auto;
+}
+.table.diff {
+  margin-top: 8px;
+}
+.table.diff td {
+  overflow-wrap: anywhere;
+}
+.choices {
+  border: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.choices legend {
+  font-weight: 600;
+  padding: 0;
+  margin-bottom: 4px;
+}
+.choices .check {
+  align-items: flex-start;
 }

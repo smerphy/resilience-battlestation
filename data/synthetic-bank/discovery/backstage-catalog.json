@@ -1,0 +1,55 @@
+{
+  "items": [
+    {
+      "kind": "Component",
+      "metadata": {"name": "payments-gateway", "namespace": "default", "title": "Payments gateway", "description": "Routes outbound payments to the schemes."},
+      "spec": {"type": "service", "lifecycle": "production", "system": "payments"},
+      "relations": [
+        {"type": "ownedBy", "targetRef": "group:default/payments-operations"},
+        {"type": "providesApi", "targetRef": "api:default/payments-api"},
+        {"type": "dependsOn", "targetRef": "component:default/payment-notifications"}
+      ]
+    },
+    {
+      "kind": "Component",
+      "metadata": {"name": "mobile-banking-api", "namespace": "default", "title": "Mobile banking API"},
+      "spec": {"type": "service", "lifecycle": "production", "system": "channels"},
+      "relations": [
+        {"type": "consumesApi", "targetRef": "api:default/payments-api"}
+      ]
+    },
+    {
+      "kind": "Component",
+      "metadata": {"name": "fraud-decision-engine", "namespace": "default", "title": "Fraud decision engine"},
+      "spec": {"type": "service", "lifecycle": "production", "system": "fraud"},
+      "relations": []
+    },
+    {
+      "kind": "Component",
+      "metadata": {"name": "payment-notifications", "namespace": "default", "title": "Payment notification service", "description": "Sends payment confirmations to customers."},
+      "spec": {"type": "service", "lifecycle": "production", "system": "payments"},
+      "relations": [
+        {"type": "ownedBy", "targetRef": "group:default/payments-operations"},
+        {"type": "dependsOn", "targetRef": "resource:default/notifications-queue"}
+      ]
+    },
+    {
+      "kind": "Component",
+      "metadata": {"name": "design-system", "namespace": "default", "title": "Design system"},
+      "spec": {"type": "library", "lifecycle": "production"},
+      "relations": []
+    },
+    {
+      "kind": "Resource",
+      "metadata": {"name": "notifications-queue", "namespace": "default", "title": "Notifications queue"},
+      "spec": {"type": "queue", "system": "payments"},
+      "relations": []
+    },
+    {
+      "kind": "Group",
+      "metadata": {"name": "payments-operations", "namespace": "default", "title": "Payments operations"},
+      "spec": {"type": "team"},
+      "relations": []
+    }
+  ]
+}

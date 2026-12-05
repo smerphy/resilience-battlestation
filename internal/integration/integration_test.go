@@ -28,6 +28,7 @@ import (
 
 	"github.com/smerphy/resilience-battlestation/db"
 	"github.com/smerphy/resilience-battlestation/internal/auth"
+	"github.com/smerphy/resilience-battlestation/internal/discovery"
 	"github.com/smerphy/resilience-battlestation/internal/graph"
 	"github.com/smerphy/resilience-battlestation/internal/httpapi"
 	"github.com/smerphy/resilience-battlestation/internal/importer"
@@ -457,8 +458,9 @@ var testPrincipals = tokens{
 }
 
 type apiClient struct {
-	t      *testing.T
-	server *httptest.Server
+	t         *testing.T
+	server    *httptest.Server
+	discovery *discovery.Service
 }
 
 func newAPI(t *testing.T, st *store.Store, tenantID uuid.UUID) apiClient {
@@ -467,7 +469,7 @@ func newAPI(t *testing.T, st *store.Store, tenantID uuid.UUID) apiClient {
 	api := httpapi.New(st, tenantID, testPrincipals, httpapi.UIConfig{AuthMode: "dev-token"}, log)
 	server := httptest.NewServer(api.Handler())
 	t.Cleanup(server.Close)
-	return apiClient{t: t, server: server}
+	return apiClient{t: t, server: server, discovery: api.Discovery()}
 }
 
 // do sends a request and decodes a JSON response into out when out is set.

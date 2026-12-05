@@ -144,3 +144,71 @@ export interface AnalysisResponse {
   by_type: Record<string, number>;
   services_analysed: number;
 }
+
+export interface ConnectorRun {
+  id: string;
+  status: "running" | "succeeded" | "failed";
+  started_at: string;
+  started_by: string;
+  finished_at?: string;
+  error?: string;
+  stats: {
+    entities_observed: number;
+    relationships_observed: number;
+    observations_recorded: number;
+    drift_opened: number;
+    drift_cleared: number;
+    auto_applied: number;
+    drift_open: number;
+  };
+}
+
+export interface Connector {
+  id: string;
+  name: string;
+  kind: string;
+  mode: "review" | "auto";
+  enabled: boolean;
+  interval_seconds?: number;
+  last_run: ConnectorRun | null;
+  open_drift: number;
+}
+
+export type DriftType =
+  | "entity_new"
+  | "entity_match"
+  | "entity_changed"
+  | "entity_missing"
+  | "relationship_new"
+  | "relationship_missing";
+
+export type DriftStatus = "open" | "accepted" | "dismissed" | "cleared";
+
+interface DriftEntityRef {
+  id: string;
+  name: string;
+  kind?: string;
+}
+
+export interface DriftItem {
+  id: string;
+  connector_id: string;
+  connector_name: string;
+  type: DriftType;
+  subject_key: string;
+  entity_id?: string;
+  relationship_id?: string;
+  detail: {
+    observed?: { external_id: string; kind: string; name: string; description?: string; attributes: Record<string, unknown> };
+    current?: { name: string; description?: string; attributes: Record<string, unknown> };
+    candidates?: DriftEntityRef[];
+    relationship?: { type: string; source: DriftEntityRef; target: DriftEntityRef };
+    last_seen_at?: string;
+  };
+  status: DriftStatus;
+  detected_at: string;
+  resolved_at?: string;
+  resolved_by?: string;
+  note?: string;
+  affected_services: string[];
+}

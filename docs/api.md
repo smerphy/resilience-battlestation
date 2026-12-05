@@ -36,6 +36,8 @@ Responses echo both values.
 | `GET /v1/registry` | Every business service with its designation, tolerances, open proposals and gaps. Accepts `valid_at` only. |
 | `GET /v1/analysis` | Vulnerabilities for the services designated at `valid_at`, with counts by severity and type. Accepts `valid_at` only. |
 | `POST /v1/self-assessment` | Self-assessment draft as a self-contained HTML attachment, or JSON with `format=json`. Accepts `valid_at`. Needs the viewer role. Every export is written to the audit log. |
+| `GET /v1/connectors` | Discovery connectors with their latest run and count of open drift. Settings are not returned. |
+| `GET /v1/drift?status=` | Drift items that are `open` (default), `accepted`, `dismissed` or `cleared`, each with the business services that rely on what it concerns. Always the present. |
 | `GET /v1/taxonomy` | Entity kinds, relationship types and tolerance metrics |
 | `GET /v1/me` | The caller's name and roles |
 | `GET /config.json` | Sign-in settings for the web UI. No authentication. |
@@ -72,6 +74,16 @@ and data-flow edges are ignored. Each result has:
 | `hard_path` | True when some path uses only hard dependencies |
 
 `max_depth` is between 1 and 64. Omitted means unlimited.
+
+### Discovery
+
+| Route | Role | Effect |
+|---|---|---|
+| `POST /v1/connectors/{id}/run` | editor | Starts a run and returns `202` with the run. Follow it through `GET /v1/connectors`. `409` if one is in progress. |
+| `POST /v1/drift/{id}/accept` | editor | Applies the item to the map. For a possible match send `{"entity_id": "..."}` to link an existing record or `{"create_new": true}`. Optional `note`. |
+| `POST /v1/drift/{id}/dismiss` | editor | Leaves the map as it is. `note` is required. |
+
+An item that is no longer open returns `409`. See [discovery.md](discovery.md).
 
 ## Examples
 

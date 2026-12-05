@@ -5,11 +5,13 @@ It maps customers and important business services down to the people,
 processes, technology, facilities, information and third parties that deliver
 them, and generates regulatory evidence from that map.
 
-Status: phase 2 of the [roadmap](docs/roadmap.md). The graph loads from YAML or
+Status: phase 3 of the [roadmap](docs/roadmap.md). The graph loads from YAML or
 CSV and can be queried at any point in time. A web UI covers the service
 registry (designations and impact tolerances with four-eyes approval), service
 maps and data flows, attestation, and vulnerabilities found by analysing the
 maps. A self-assessment draft can be exported as a printable document.
+Connectors for Backstage and AWS Config compare source systems with the map
+and raise the differences for review.
 
 ## Documents
 
@@ -21,6 +23,7 @@ maps. A self-assessment draft can be exported as a printable document.
 | [docs/architecture.md](docs/architecture.md) | Stack, components, security baseline |
 | [docs/import-format.md](docs/import-format.md) | YAML and CSV import formats and semantics |
 | [docs/api.md](docs/api.md) | HTTP API reference |
+| [docs/discovery.md](docs/discovery.md) | Connectors, drift and how to configure them |
 | [docs/roadmap.md](docs/roadmap.md) | Phased delivery plan and risks |
 | [docs/adr/](docs/adr/) | Architecture decision records |
 
@@ -34,6 +37,7 @@ maps. A self-assessment draft can be exported as a printable document.
 | `internal/graph` | In-memory point-in-time projection and traversals |
 | `internal/analysis` | Vulnerability rules run over the projection |
 | `internal/report` | Self-assessment content and its printable HTML |
+| `internal/discovery` | Connectors, reconciliation and drift |
 | `internal/importer` | YAML and CSV loading, validation, idempotent apply |
 | `internal/auth` | Bearer-token authentication and roles (OIDC, development tokens) |
 | `internal/httpapi` | HTTP API |
@@ -91,6 +95,8 @@ alone still works and produces an API-only binary.
 | `BATTLESTATION_OIDC_ROLE_MAP` | `serve` | Maps claim values to roles, for example `grp-resilience=editor,grp-board=approver`. Without it the claim must contain `viewer`, `editor` or `approver`. |
 | `BATTLESTATION_DEV_TOKEN` | `serve` | Shared secret of at least 32 characters, required for `dev-token`. Acts as an editor and approver. |
 | `BATTLESTATION_DEV_APPROVER_TOKEN` | `serve` | Optional second development identity, an approver |
+| `BATTLESTATION_DISCOVERY_SCHEDULER` | `serve` | `on` (default) runs connectors on their intervals; `off` leaves that to `discover` jobs |
+| `BATTLESTATION_DRIFT_WEBHOOK_URL` | `serve`, `discover` | Optional URL told when a run finds differences to review |
 
 ## Roles
 

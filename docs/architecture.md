@@ -44,7 +44,7 @@ The map describes a firm's weaknesses, so it is a high-value target.
 | Four eyes | A proposal is approved by someone other than its proposer, enforced by a database check |
 | Tenant isolation | Row-level security on every table, see [ADR 0002](adr/0002-tenancy.md) |
 | Audit | Append-only, hash-chained audit log |
-| Secrets | Connector credentials held in an external secret store and referenced by name |
+| Secrets | Connector credentials are referenced, never stored: an environment variable or mounted file for tokens, the workload role for AWS |
 | Data residency | UK region by default, self-hosted option |
 | Person data | People appear in the graph, so UK GDPR applies. Store role and contact data only. |
 

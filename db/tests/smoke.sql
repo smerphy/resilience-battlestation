@@ -167,12 +167,47 @@ select pg_temp.expect(
 select pg_temp.expect_error($s$ update audit_log set actor = 'tampered' $s$, '23001', 'audit log update rejected');
 select pg_temp.expect_error($s$ delete from audit_log $s$, '23001', 'audit log delete rejected');
 
+-- 5b. Discovery: one open drift item per subject, and decisions are final.
+insert into connector (tenant_id, id, kind, name) values
+  ('00000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-000000000001', 'backstage', 'smoke-catalogue');
+
+insert into drift_item (tenant_id, id, connector_id, type, subject_key, detail, fingerprint) values
+  ('00000000-0000-0000-0000-00000000000a', '50000000-0000-0000-0000-000000000001',
+   '40000000-0000-0000-0000-000000000001', 'entity_new', 'component:default/x', '{}', sha256('a'));
+
+select pg_temp.expect_error($s$
+  insert into drift_item (tenant_id, connector_id, type, subject_key, detail, fingerprint) values
+    ('00000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-000000000001',
+     'entity_new', 'component:default/x', '{}', sha256('b'))
+$s$, '23505', 'second open drift item for one subject rejected');
+
+select pg_temp.expect_error($s$
+  update drift_item set status = 'dismissed', resolved_at = now(), resolved_by = 'smoke'
+  where id = '50000000-0000-0000-0000-000000000001'
+$s$, '23514', 'dismissing drift without a reason rejected');
+
+update drift_item set status = 'dismissed', resolved_at = now(), resolved_by = 'smoke', note = 'Not ours.'
+where id = '50000000-0000-0000-0000-000000000001';
+
+select pg_temp.expect_error($s$
+  update drift_item set status = 'accepted' where id = '50000000-0000-0000-0000-000000000001'
+$s$, 'P0001', 'resolved drift item cannot be changed');
+
+insert into connector_run (tenant_id, connector_id, started_by) values
+  ('00000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-000000000001', 'smoke');
+select pg_temp.expect_error($s$
+  insert into connector_run (tenant_id, connector_id, started_by) values
+    ('00000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-000000000001', 'smoke')
+$s$, '23505', 'second concurrent run of one connector rejected');
+
 -- 6. Tenant isolation.
 set local app.tenant_id = '00000000-0000-0000-0000-00000000000b';
 
 select pg_temp.expect((select count(*) from entity) = 0, 'tenant B sees none of tenant A''s entities');
 select pg_temp.expect((select count(*) from entity_current) = 0, 'tenant B sees nothing through views');
 select pg_temp.expect((select count(*) from audit_log) = 0, 'tenant B sees none of tenant A''s audit log');
+select pg_temp.expect((select count(*) from drift_item) + (select count(*) from connector_run) = 0,
+  'tenant B sees none of tenant A''s drift or runs');
 
 select pg_temp.expect_error($s$
   insert into entity (tenant_id, kind) values ('00000000-0000-0000-0000-00000000000a', 'application')

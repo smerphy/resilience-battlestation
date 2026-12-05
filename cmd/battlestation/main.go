@@ -22,6 +22,7 @@ import (
 	"github.com/smerphy/resilience-battlestation/db"
 	"github.com/smerphy/resilience-battlestation/internal/auth"
 	"github.com/smerphy/resilience-battlestation/internal/config"
+	"github.com/smerphy/resilience-battlestation/internal/discovery"
 	"github.com/smerphy/resilience-battlestation/internal/httpapi"
 	"github.com/smerphy/resilience-battlestation/internal/importer"
 	"github.com/smerphy/resilience-battlestation/internal/store"
@@ -33,6 +34,8 @@ commands:
   migrate          apply pending database migrations
   tenant-create    create a tenant and print its id
   import           load a YAML document or CSV files into a tenant's graph
+  connectors-apply create or update discovery connectors from a YAML file
+  discover         run discovery connectors once
   serve            run the HTTP API
 
 Run "battlestation <command> -h" for flags. Configuration comes from
@@ -64,6 +67,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runTenantCreate(ctx, args[1:], stdout, stderr)
 	case "import":
 		return runImport(ctx, args[1:], stdout, stderr)
+	case "connectors-apply":
+		return runConnectorsApply(ctx, args[1:], stdout, stderr)
+	case "discover":
+		return runDiscover(ctx, args[1:], stdout, stderr)
 	case "serve":
 		return runServe(ctx, args[1:], stderr)
 	case "-h", "--help", "help":
@@ -228,6 +235,106 @@ func loadDocument(positional []string, source, entitiesCSV, relationshipsCSV str
 	}
 }
 
+func runConnectorsApply(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs := newFlagSet("connectors-apply", stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "usage: battlestation connectors-apply [flags] connectors.yaml")
+		fs.PrintDefaults()
+	}
+	tenantFlag := fs.String("tenant", "", "tenant UUID (default $BATTLESTATION_TENANT_ID)")
+	actor := fs.String("actor", defaultActor(), "who is changing the connectors, recorded in the audit log")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		fs.Usage()
+		return errors.New("one connectors file is required")
+	}
+	defs, err := discovery.LoadDefinitions(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	tenantID, err := config.ParseTenantID(*tenantFlag)
+	if err != nil {
+		return err
+	}
+	st, err := openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	svc := discovery.NewService(st, tenantID, slog.New(slog.NewJSONHandler(stderr, nil)), "")
+	if err := svc.ApplyDefinitions(ctx, *actor, defs); err != nil {
+		return err
+	}
+	for _, d := range defs {
+		fmt.Fprintf(stdout, "%s (%s, %s)\n", d.Name, d.Kind, d.Mode)
+	}
+	return nil
+}
+
+// runDiscover runs connectors once, for use from a job scheduler in place of
+// the server's own.
+func runDiscover(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs := newFlagSet("discover", stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "usage: battlestation discover [flags] [connector ...]")
+		fmt.Fprintln(stderr, "Runs the named connectors, or every enabled connector.")
+		fs.PrintDefaults()
+	}
+	tenantFlag := fs.String("tenant", "", "tenant UUID (default $BATTLESTATION_TENANT_ID)")
+	actor := fs.String("actor", defaultActor(), "who is running discovery, recorded in the audit log")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	tenantID, err := config.ParseTenantID(*tenantFlag)
+	if err != nil {
+		return err
+	}
+	st, err := openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	svc := discovery.NewService(st, tenantID, slog.New(slog.NewJSONHandler(stderr, nil)), os.Getenv("BATTLESTATION_DRIFT_WEBHOOK_URL"))
+	names := fs.Args()
+	if len(names) == 0 {
+		statuses, err := svc.List(ctx)
+		if err != nil {
+			return err
+		}
+		for _, status := range statuses {
+			if status.Enabled {
+				names = append(names, status.Name)
+			}
+		}
+		if len(names) == 0 {
+			return errors.New("no enabled connectors; configure them with connectors-apply")
+		}
+	}
+
+	failed := 0
+	enc := json.NewEncoder(stdout)
+	for _, name := range names {
+		run, err := svc.RunByName(ctx, name, *actor)
+		if err != nil {
+			return fmt.Errorf("connector %s: %w", name, err)
+		}
+		if run.Status != "succeeded" {
+			failed++
+		}
+		if err := enc.Encode(map[string]any{"connector": name, "status": run.Status, "error": run.Error, "stats": run.Stats}); err != nil {
+			return err
+		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d of %d connectors failed", failed, len(names))
+	}
+	return nil
+}
+
 func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 	fs := newFlagSet("serve", stderr)
 	if err := fs.Parse(args); err != nil {
@@ -275,9 +382,15 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 		ui.OIDCIssuer, ui.OIDCClientID, ui.OIDCScopes = cfg.OIDCIssuer, cfg.OIDCClientID, cfg.OIDCScopes
 	}
 
+	api := httpapi.New(st, cfg.TenantID, authenticator, ui, log)
+	api.Discovery().WebhookURL = cfg.DriftWebhookURL
+	if cfg.DiscoveryScheduler {
+		go api.Discovery().Schedule(ctx)
+	}
+
 	server := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           httpapi.New(st, cfg.TenantID, authenticator, ui, log).Handler(),
+		Handler:           api.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      60 * time.Second,

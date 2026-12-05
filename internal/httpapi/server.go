@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/smerphy/resilience-battlestation/internal/auth"
+	"github.com/smerphy/resilience-battlestation/internal/discovery"
 	"github.com/smerphy/resilience-battlestation/internal/graph"
 	"github.com/smerphy/resilience-battlestation/internal/store"
 	"github.com/smerphy/resilience-battlestation/internal/webui"
@@ -37,12 +38,21 @@ type API struct {
 	ui       UIConfig
 	log      *slog.Logger
 	now      func() time.Time
+
+	discovery *discovery.Service
 }
 
 // New builds the API. Every /v1 route requires authentication and a role.
 func New(st *store.Store, tenantID uuid.UUID, authenticator auth.Authenticator, ui UIConfig, log *slog.Logger) *API {
-	return &API{store: st, tenantID: tenantID, auth: authenticator, ui: ui, log: log, now: time.Now}
+	return &API{
+		store: st, tenantID: tenantID, auth: authenticator, ui: ui, log: log, now: time.Now,
+		discovery: discovery.NewService(st, tenantID, log, ""),
+	}
 }
+
+// Discovery returns the service that runs connectors, for the caller to
+// configure and schedule.
+func (a *API) Discovery() *discovery.Service { return a.discovery }
 
 // Handler returns the routed, instrumented handler.
 func (a *API) Handler() http.Handler {
@@ -64,6 +74,12 @@ func (a *API) Handler() http.Handler {
 	route("GET /v1/registry", auth.RoleViewer, a.handleRegistry)
 	route("GET /v1/analysis", auth.RoleViewer, a.handleAnalysis)
 	route("POST /v1/self-assessment", auth.RoleViewer, a.handleSelfAssessment)
+
+	route("GET /v1/connectors", auth.RoleViewer, a.handleListConnectors)
+	route("POST /v1/connectors/{id}/run", auth.RoleEditor, a.handleRunConnector)
+	route("GET /v1/drift", auth.RoleViewer, a.handleListDrift)
+	route("POST /v1/drift/{id}/accept", auth.RoleEditor, a.handleAcceptDrift)
+	route("POST /v1/drift/{id}/dismiss", auth.RoleEditor, a.handleDismissDrift)
 
 	route("POST /v1/designations", auth.RoleEditor, a.handleProposeDesignation)
 	route("POST /v1/tolerances", auth.RoleEditor, a.handleProposeTolerance)
