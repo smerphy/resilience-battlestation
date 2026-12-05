@@ -1,0 +1,162 @@
+-- Smoke test for the first-cut schema. Runs in one transaction and rolls back.
+-- Run as a superuser or the schema owner:
+--   psql -d <db> -v ON_ERROR_STOP=1 -f db/tests/smoke.sql
+
+begin;
+
+create role battlestation_smoke nologin nosuperuser nobypassrls;
+grant usage on schema public, app to battlestation_smoke;
+grant select, insert, update, delete on all tables in schema public to battlestation_smoke;
+
+-- Tenants are created by a privileged path; bypass policies for setup only.
+set local row_security = off;
+alter table tenant no force row level security;
+insert into tenant (id, slug, name) values
+  ('00000000-0000-0000-0000-00000000000a', 'bank-a', 'Bank A'),
+  ('00000000-0000-0000-0000-00000000000b', 'bank-b', 'Bank B');
+alter table tenant force row level security;
+set local row_security = on;
+
+set local role battlestation_smoke;
+
+create function pg_temp.expect_error(stmt text, expected_state text, label text) returns void
+language plpgsql
+as $$
+begin
+  begin
+    execute stmt;
+  exception when others then
+    if sqlstate = expected_state then
+      raise notice 'ok: %', label;
+      return;
+    end if;
+    raise exception 'FAIL: % raised % (%), expected %', label, sqlstate, sqlerrm, expected_state;
+  end;
+  raise exception 'FAIL: % did not raise', label;
+end;
+$$;
+
+create function pg_temp.expect(cond boolean, label text) returns void
+language plpgsql
+as $$
+begin
+  if cond is not true then
+    raise exception 'FAIL: %', label;
+  end if;
+  raise notice 'ok: %', label;
+end;
+$$;
+
+-- 1. Fail closed with no tenant set.
+select pg_temp.expect((select count(*) from tenant) = 0, 'no tenant set sees no tenants');
+
+-- 2. Build a small graph as tenant A.
+set local app.tenant_id = '00000000-0000-0000-0000-00000000000a';
+
+insert into entity (tenant_id, id, kind) values
+  ('00000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000001', 'business_service'),
+  ('00000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000002', 'application');
+
+insert into entity_version (tenant_id, id, entity_id, name, source, recorded_by, valid_period, recorded_period) values
+  ('00000000-0000-0000-0000-00000000000a', '20000000-0000-0000-0000-000000000001',
+   '10000000-0000-0000-0000-000000000001', 'Faster Payments (outbound)', 'declared', 'smoke',
+   tstzrange(now() - interval '1 day', null), tstzrange(now() - interval '1 day', null)),
+  ('00000000-0000-0000-0000-00000000000a', '20000000-0000-0000-0000-000000000002',
+   '10000000-0000-0000-0000-000000000002', 'Payments gateway', 'observed', 'smoke',
+   tstzrange(now() - interval '1 day', null), tstzrange(now() - interval '1 day', null));
+
+insert into relationship (tenant_id, id, type, source_entity_id, target_entity_id) values
+  ('00000000-0000-0000-0000-00000000000a', '30000000-0000-0000-0000-000000000001', 'depends_on',
+   '10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002');
+
+insert into relationship_version (tenant_id, relationship_id, source, recorded_by, valid_period, recorded_period) values
+  ('00000000-0000-0000-0000-00000000000a', '30000000-0000-0000-0000-000000000001', 'declared', 'smoke',
+   tstzrange(now() - interval '1 day', null), tstzrange(now() - interval '1 day', null));
+
+select pg_temp.expect((select count(*) from entity_current) = 2, 'tenant A sees two current entities');
+select pg_temp.expect((select count(*) from relationship_current where propagates_failure) = 1,
+                      'tenant A sees one current failure-propagating relationship');
+
+-- 3. Bitemporal constraints.
+select pg_temp.expect_error($s$
+  insert into entity_version (tenant_id, entity_id, name, source, recorded_by)
+  values ('00000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000002', 'Duplicate', 'declared', 'smoke')
+$s$, '23P01', 'overlapping current version rejected');
+
+select pg_temp.expect_error($s$
+  update entity_version set name = 'Renamed in place' where id = '20000000-0000-0000-0000-000000000002'
+$s$, '23001', 'in-place edit of a version rejected');
+
+select pg_temp.expect_error($s$
+  delete from entity_version where id = '20000000-0000-0000-0000-000000000002'
+$s$, '23001', 'version delete rejected');
+
+-- Correct supersession: close the old belief, record the new one.
+update entity_version
+   set recorded_period = tstzrange(lower(recorded_period), now())
+ where id = '20000000-0000-0000-0000-000000000002';
+
+insert into entity_version (tenant_id, entity_id, name, source, recorded_by, valid_period)
+values ('00000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000002',
+        'Payments gateway v2', 'observed', 'smoke', tstzrange(now() - interval '1 day', null));
+
+select pg_temp.expect(
+  (select name from entity_current where id = '10000000-0000-0000-0000-000000000002') = 'Payments gateway v2',
+  'superseding version becomes current');
+
+select pg_temp.expect_error($s$
+  update entity_version set recorded_period = tstzrange(lower(recorded_period), now() + interval '1 hour')
+   where id = '20000000-0000-0000-0000-000000000002'
+$s$, '23001', 'superseded version is immutable');
+
+-- 4. Regulatory facts.
+insert into impact_tolerance (tenant_id, service_entity_id, metric, threshold, rationale)
+values ('00000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000001',
+        'max_duration', 14400, 'Customers cannot make urgent payments beyond four hours');
+
+select pg_temp.expect_error($s$
+  insert into impact_tolerance (tenant_id, service_entity_id, metric, threshold, rationale)
+  values ('00000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000001',
+          'max_duration', 7200, 'Conflicting threshold')
+$s$, '23P01', 'second concurrent tolerance for the same metric rejected');
+
+select pg_temp.expect_error($s$
+  insert into attestation (tenant_id, attested_by, expires_at)
+  values ('00000000-0000-0000-0000-00000000000a', 'smoke', now() + interval '90 days')
+$s$, '23514', 'attestation with no subject rejected');
+
+-- 5. Audit chain.
+insert into audit_log (tenant_id, actor, action, subject_type, subject_id) values
+  ('00000000-0000-0000-0000-00000000000a', 'smoke', 'entity.create', 'entity', '10000000-0000-0000-0000-000000000001');
+insert into audit_log (tenant_id, actor, action, subject_type, subject_id) values
+  ('00000000-0000-0000-0000-00000000000a', 'smoke', 'entity.create', 'entity', '10000000-0000-0000-0000-000000000002');
+
+select pg_temp.expect(
+  (select bool_and(prev_hash is not distinct from expected_prev)
+     from (select prev_hash, lag(hash) over (order by seq) as expected_prev from audit_log) c),
+  'audit chain links each entry to the previous hash');
+
+select pg_temp.expect_error($s$ update audit_log set actor = 'tampered' $s$, '23001', 'audit log update rejected');
+select pg_temp.expect_error($s$ delete from audit_log $s$, '23001', 'audit log delete rejected');
+
+-- 6. Tenant isolation.
+set local app.tenant_id = '00000000-0000-0000-0000-00000000000b';
+
+select pg_temp.expect((select count(*) from entity) = 0, 'tenant B sees none of tenant A''s entities');
+select pg_temp.expect((select count(*) from entity_current) = 0, 'tenant B sees nothing through views');
+select pg_temp.expect((select count(*) from audit_log) = 0, 'tenant B sees none of tenant A''s audit log');
+
+select pg_temp.expect_error($s$
+  insert into entity (tenant_id, kind) values ('00000000-0000-0000-0000-00000000000a', 'application')
+$s$, '42501', 'tenant B cannot write rows for tenant A');
+
+insert into entity (tenant_id, id, kind) values
+  ('00000000-0000-0000-0000-00000000000b', '10000000-0000-0000-0000-0000000000b1', 'application');
+
+select pg_temp.expect_error($s$
+  insert into relationship (tenant_id, type, source_entity_id, target_entity_id)
+  values ('00000000-0000-0000-0000-00000000000b', 'depends_on',
+          '10000000-0000-0000-0000-0000000000b1', '10000000-0000-0000-0000-000000000002')
+$s$, '23503', 'cross-tenant relationship rejected by composite foreign key');
+
+rollback;
