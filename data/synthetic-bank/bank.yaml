@@ -215,13 +215,13 @@ relationships:
   - {type: owned_by, source: app-core-ledger, target: team-mainframe}
 
   # Data flows
-  - {type: flows_to, source: app-mobile-api, target: app-payments-gateway, attributes: {data_asset: data-payment-instructions}}
-  - {type: flows_to, source: app-payments-gateway, target: app-fraud-engine, attributes: {data_asset: data-payment-instructions}}
-  - {type: flows_to, source: app-payments-gateway, target: tp-scheme-gateway, attributes: {data_asset: data-payment-instructions, jurisdiction: UK}}
-  - {type: flows_to, source: app-payments-gateway, target: db-ledger, attributes: {data_asset: data-payment-instructions}}
-  - {type: flows_to, source: app-card-switch, target: tp-card-processor, attributes: {data_asset: data-card-auth, jurisdiction: UK}}
-  - {type: flows_to, source: app-customer-auth, target: db-customer, attributes: {data_asset: data-customer-pii}}
-  - {type: flows_to, source: db-customer, target: db-fraud-features, attributes: {data_asset: data-customer-pii}}
+  - {type: flows_to, source: app-mobile-api, target: app-payments-gateway, attributes: {data_asset: Payment instructions}}
+  - {type: flows_to, source: app-payments-gateway, target: app-fraud-engine, attributes: {data_asset: Payment instructions}}
+  - {type: flows_to, source: app-payments-gateway, target: tp-scheme-gateway, attributes: {data_asset: Payment instructions, jurisdiction: UK}}
+  - {type: flows_to, source: app-payments-gateway, target: db-ledger, attributes: {data_asset: Payment instructions}}
+  - {type: flows_to, source: app-card-switch, target: tp-card-processor, attributes: {data_asset: Card authorisation messages, jurisdiction: UK}}
+  - {type: flows_to, source: app-customer-auth, target: db-customer, attributes: {data_asset: Customer personal data}}
+  - {type: flows_to, source: db-customer, target: db-fraud-features, attributes: {data_asset: Customer personal data}}
 
 important_business_services:
   - service: svc-outbound-payments

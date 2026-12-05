@@ -7,7 +7,7 @@
 | Backend | Go | Connector-heavy, concurrent I/O, single static binary for self-hosted installs |
 | System of record | PostgreSQL 15 or later | See [ADR 0001](adr/0001-postgres-as-system-of-record.md) |
 | Frontend | React and TypeScript | Standard, with a strong graph visualisation ecosystem |
-| Graph layout | ELK for layered service maps, Cytoscape.js for exploration | Layered layout suits customer-down views |
+| Graph layout | ELK for layered layout, React Flow for rendering | Layered layout suits customer-down views |
 | API | HTTP and JSON, described by OpenAPI | Simple to integrate and audit |
 
 ## Components
@@ -40,7 +40,8 @@ The map describes a firm's weaknesses, so it is a high-value target.
 | Control | Approach |
 |---|---|
 | Authentication | OIDC single sign-on, SCIM provisioning |
-| Authorisation | Attribute-based, scoped by business service and entity kind |
+| Authorisation | Three roles today (viewer, editor, approver), mapped from an OIDC claim. Scoping by business service comes later. |
+| Four eyes | A proposal is approved by someone other than its proposer, enforced by a database check |
 | Tenant isolation | Row-level security on every table, see [ADR 0002](adr/0002-tenancy.md) |
 | Audit | Append-only, hash-chained audit log |
 | Secrets | Connector credentials held in an external secret store and referenced by name |

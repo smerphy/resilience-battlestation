@@ -7,9 +7,39 @@ import (
 	"time"
 )
 
+// Attestation states.
+const (
+	AttestationCurrent    = "current"
+	AttestationExpired    = "expired"
+	AttestationUnattested = "unattested"
+)
+
+// Attestation says whether a named person has confirmed a version, judged at
+// the projection's valid time.
+type Attestation struct {
+	Status     string     `json:"status"`
+	AttestedBy *string    `json:"attested_by,omitempty"`
+	AttestedAt *time.Time `json:"attested_at,omitempty"`
+	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
+}
+
+// NewAttestation derives the state from the latest attestation of a version,
+// if any, as seen at the given moment.
+func NewAttestation(at time.Time, attestedBy *string, attestedAt, expiresAt *time.Time) Attestation {
+	if attestedAt == nil || expiresAt == nil {
+		return Attestation{Status: AttestationUnattested}
+	}
+	status := AttestationExpired
+	if expiresAt.After(at) {
+		status = AttestationCurrent
+	}
+	return Attestation{Status: status, AttestedBy: attestedBy, AttestedAt: attestedAt, ExpiresAt: expiresAt}
+}
+
 // Entity is one node as believed at the projection's point in time.
 type Entity struct {
 	ID          string         `json:"id"`
+	VersionID   string         `json:"version_id"`
 	Kind        string         `json:"kind"`
 	Pillar      string         `json:"pillar"`
 	Name        string         `json:"name"`
@@ -17,11 +47,13 @@ type Entity struct {
 	Attributes  map[string]any `json:"attributes"`
 	Source      string         `json:"source"`
 	Confidence  float64        `json:"confidence"`
+	Attestation Attestation    `json:"attestation"`
 }
 
 // Relationship is one directed edge. It reads "source relies on target".
 type Relationship struct {
 	ID                string         `json:"id"`
+	VersionID         string         `json:"version_id"`
 	Type              string         `json:"type"`
 	SourceID          string         `json:"source_id"`
 	TargetID          string         `json:"target_id"`
@@ -33,6 +65,7 @@ type Relationship struct {
 	Attributes        map[string]any `json:"attributes"`
 	Source            string         `json:"source"`
 	Confidence        float64        `json:"confidence"`
+	Attestation       Attestation    `json:"attestation"`
 }
 
 const dependencyModeHard = "hard"
@@ -180,6 +213,57 @@ func (p *Projection) bfs(start string, dir Direction, maxDepth int, hardOnly boo
 		frontier = next
 	}
 	return depths
+}
+
+// Map roles.
+const (
+	RoleFocus      = "focus"
+	RoleUpstream   = "upstream"
+	RoleDownstream = "downstream"
+)
+
+// MapNode is an entity placed relative to the focus of a map.
+type MapNode struct {
+	Entity Entity `json:"entity"`
+	// Role is focus, upstream (relies on the focus) or downstream (the focus
+	// relies on it). An entity on a cycle through the focus is downstream.
+	Role     string `json:"role"`
+	Depth    int    `json:"depth"`
+	HardPath bool   `json:"hard_path"`
+}
+
+// Map returns the focus entity, everything that relies on it and everything
+// it relies on, with every relationship of any type between those entities.
+// ok is false when the focus is not in the projection.
+func (p *Projection) Map(focus string) (nodes []MapNode, relationships []Relationship, ok bool) {
+	start, found := p.entities[focus]
+	if !found {
+		return nil, nil, false
+	}
+	included := map[string]struct{}{focus: {}}
+	nodes = append(nodes, MapNode{Entity: start, Role: RoleFocus, HardPath: true})
+
+	for _, r := range p.Traverse(focus, Dependencies, 0) {
+		included[r.Entity.ID] = struct{}{}
+		nodes = append(nodes, MapNode{Entity: r.Entity, Role: RoleDownstream, Depth: r.Depth, HardPath: r.HardPath})
+	}
+	for _, r := range p.Traverse(focus, Dependents, 0) {
+		if _, dup := included[r.Entity.ID]; dup {
+			continue
+		}
+		included[r.Entity.ID] = struct{}{}
+		nodes = append(nodes, MapNode{Entity: r.Entity, Role: RoleUpstream, Depth: r.Depth, HardPath: r.HardPath})
+	}
+
+	relationships = []Relationship{}
+	for _, r := range p.relationships {
+		_, hasSource := included[r.SourceID]
+		_, hasTarget := included[r.TargetID]
+		if hasSource && hasTarget {
+			relationships = append(relationships, r)
+		}
+	}
+	return nodes, relationships, true
 }
 
 func lessEntity(a, b Entity) bool {

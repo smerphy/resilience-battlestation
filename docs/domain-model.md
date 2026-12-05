@@ -98,6 +98,18 @@ history.
 | impact_tolerance | Metric, threshold, rationale and approval for an IBS |
 | recovery_objective | Target RTO and RPO for any entity, plus the demonstrated RTO from the last test |
 
+Designations and tolerances share a lifecycle.
+
+| Status | Meaning |
+|---|---|
+| proposed | Awaiting a decision. Not in force. One open proposal per service (and metric). |
+| approved | In force from approval until replaced or ended |
+| rejected | Declined by an approver, with a reason |
+| withdrawn | Withdrawn by an editor, or replaced by a later import |
+
+A proposal cannot be edited, only decided. Approval by the proposer is refused.
+Approving a proposal ends the record it replaces at the same instant.
+
 ## Derived analysis
 
 All of these are graph computations, not stored facts.

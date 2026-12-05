@@ -29,7 +29,14 @@ type Server struct {
 	AuthMode     string
 	OIDCIssuer   string
 	OIDCAudience string
-	DevToken     string
+	// OIDCClientID and OIDCScopes are handed to the web UI for its sign-in.
+	OIDCClientID   string
+	OIDCScopes     string
+	OIDCRolesClaim string
+	OIDCRoleMap    map[string]string
+	DevToken       string
+	// DevApproverToken is an optional second development identity.
+	DevApproverToken string
 }
 
 const minDevTokenLength = 32
@@ -77,6 +84,14 @@ func LoadServer() (Server, error) {
 		OIDCIssuer:   os.Getenv("BATTLESTATION_OIDC_ISSUER"),
 		OIDCAudience: os.Getenv("BATTLESTATION_OIDC_AUDIENCE"),
 		DevToken:     os.Getenv("BATTLESTATION_DEV_TOKEN"),
+
+		OIDCClientID:     os.Getenv("BATTLESTATION_OIDC_CLIENT_ID"),
+		OIDCScopes:       envOr("BATTLESTATION_OIDC_SCOPES", "openid profile email"),
+		OIDCRolesClaim:   envOr("BATTLESTATION_OIDC_ROLES_CLAIM", "roles"),
+		DevApproverToken: os.Getenv("BATTLESTATION_DEV_APPROVER_TOKEN"),
+	}
+	if cfg.OIDCRoleMap, err = parseRoleMap(os.Getenv("BATTLESTATION_OIDC_ROLE_MAP")); err != nil {
+		return Server{}, err
 	}
 
 	switch cfg.AuthMode {
@@ -87,6 +102,9 @@ func LoadServer() (Server, error) {
 	case AuthModeDevToken:
 		if len(cfg.DevToken) < minDevTokenLength {
 			return Server{}, fmt.Errorf("BATTLESTATION_DEV_TOKEN must be at least %d characters when auth mode is dev-token", minDevTokenLength)
+		}
+		if cfg.DevApproverToken != "" && len(cfg.DevApproverToken) < minDevTokenLength {
+			return Server{}, fmt.Errorf("BATTLESTATION_DEV_APPROVER_TOKEN must be at least %d characters", minDevTokenLength)
 		}
 	default:
 		return Server{}, fmt.Errorf("BATTLESTATION_AUTH_MODE %q is not one of %s, %s", cfg.AuthMode, AuthModeOIDC, AuthModeDevToken)
@@ -99,4 +117,25 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+var validRoles = map[string]struct{}{"viewer": {}, "editor": {}, "approver": {}}
+
+// parseRoleMap reads "claim-value=role,claim-value=role". Several claim
+// values may map to the same role.
+func parseRoleMap(raw string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, pair := range strings.Split(raw, ",") {
+		pair = strings.TrimSpace(pair)
+		if pair == "" {
+			continue
+		}
+		value, role, ok := strings.Cut(pair, "=")
+		value, role = strings.TrimSpace(value), strings.TrimSpace(role)
+		if _, known := validRoles[role]; !ok || value == "" || !known {
+			return nil, fmt.Errorf("BATTLESTATION_OIDC_ROLE_MAP entry %q must be <claim value>=viewer|editor|approver", pair)
+		}
+		out[value] = role
+	}
+	return out, nil
 }

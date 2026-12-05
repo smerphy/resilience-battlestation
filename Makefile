@@ -1,7 +1,11 @@
-.PHONY: build test test-integration vet fmt
+.PHONY: build web test test-integration vet fmt
 
-build:
+# Builds the web UI into internal/webui/dist, then the binary that embeds it.
+build: web
 	go build -o bin/battlestation ./cmd/battlestation
+
+web:
+	cd web && npm ci && npm run build
 
 vet:
 	go vet ./...

@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,51 +18,101 @@ import (
 	"github.com/smerphy/resilience-battlestation/internal/auth"
 	"github.com/smerphy/resilience-battlestation/internal/graph"
 	"github.com/smerphy/resilience-battlestation/internal/store"
+	"github.com/smerphy/resilience-battlestation/internal/webui"
 )
 
-// Graph is the storage the API needs.
-type Graph interface {
-	Ping(ctx context.Context) error
-	LoadProjection(ctx context.Context, tenantID uuid.UUID, validAt, knownAt time.Time) (*graph.Projection, error)
-	ListImportantBusinessServices(ctx context.Context, tenantID uuid.UUID, validAt time.Time) ([]store.ImportantBusinessService, error)
+// UIConfig is what the web UI needs to sign users in. It is public.
+type UIConfig struct {
+	AuthMode     string `json:"auth_mode"`
+	OIDCIssuer   string `json:"oidc_issuer,omitempty"`
+	OIDCClientID string `json:"oidc_client_id,omitempty"`
+	OIDCScopes   string `json:"oidc_scopes,omitempty"`
 }
 
 // API holds handler dependencies.
 type API struct {
-	graph    Graph
+	store    *store.Store
 	tenantID uuid.UUID
 	auth     auth.Authenticator
+	ui       UIConfig
 	log      *slog.Logger
 	now      func() time.Time
 }
 
-// New builds the API. Every /v1 route requires authentication.
-func New(g Graph, tenantID uuid.UUID, authenticator auth.Authenticator, log *slog.Logger) *API {
-	return &API{graph: g, tenantID: tenantID, auth: authenticator, log: log, now: time.Now}
+// New builds the API. Every /v1 route requires authentication and a role.
+func New(st *store.Store, tenantID uuid.UUID, authenticator auth.Authenticator, ui UIConfig, log *slog.Logger) *API {
+	return &API{store: st, tenantID: tenantID, auth: authenticator, ui: ui, log: log, now: time.Now}
 }
 
 // Handler returns the routed, instrumented handler.
 func (a *API) Handler() http.Handler {
 	v1 := http.NewServeMux()
-	v1.HandleFunc("GET /v1/graph", a.handleGraph)
-	v1.HandleFunc("GET /v1/entities", a.handleListEntities)
-	v1.HandleFunc("GET /v1/entities/{id}", a.handleGetEntity)
-	v1.HandleFunc("GET /v1/entities/{id}/dependencies", a.handleTraverse(graph.Dependencies))
-	v1.HandleFunc("GET /v1/entities/{id}/dependents", a.handleTraverse(graph.Dependents))
-	v1.HandleFunc("GET /v1/important-business-services", a.handleListIBS)
+	route := func(pattern, role string, h http.HandlerFunc) {
+		v1.HandleFunc(pattern, requireRole(role, h))
+	}
+
+	// Any authenticated caller may ask who they are, even with no role.
+	v1.HandleFunc("GET /v1/me", a.handleMe)
+
+	route("GET /v1/taxonomy", auth.RoleViewer, a.handleTaxonomy)
+	route("GET /v1/graph", auth.RoleViewer, a.handleGraph)
+	route("GET /v1/entities", auth.RoleViewer, a.handleListEntities)
+	route("GET /v1/entities/{id}", auth.RoleViewer, a.handleGetEntity)
+	route("GET /v1/entities/{id}/dependencies", auth.RoleViewer, a.handleTraverse(graph.Dependencies))
+	route("GET /v1/entities/{id}/dependents", auth.RoleViewer, a.handleTraverse(graph.Dependents))
+	route("GET /v1/entities/{id}/map", auth.RoleViewer, a.handleMap)
+	route("GET /v1/registry", auth.RoleViewer, a.handleRegistry)
+
+	route("POST /v1/designations", auth.RoleEditor, a.handleProposeDesignation)
+	route("POST /v1/tolerances", auth.RoleEditor, a.handleProposeTolerance)
+	route("POST /v1/attestations", auth.RoleEditor, a.handleAttest)
+	for action, role := range map[store.DecisionAction]string{
+		store.ActionApprove:  auth.RoleApprover,
+		store.ActionReject:   auth.RoleApprover,
+		store.ActionEnd:      auth.RoleApprover,
+		store.ActionWithdraw: auth.RoleEditor,
+	} {
+		route("POST /v1/designations/{id}/"+string(action), role, a.handleDecide(action, a.store.DecideDesignation))
+		route("POST /v1/tolerances/{id}/"+string(action), role, a.handleDecide(action, a.store.DecideTolerance))
+	}
 
 	requireAuth := auth.Middleware(a.auth, func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "a valid bearer token is required")
 	})
+
+	issuerOrigin := ""
+	if u, err := url.Parse(a.ui.OIDCIssuer); err == nil && u.Host != "" {
+		issuerOrigin = u.Scheme + "://" + u.Host
+	}
 
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	root.HandleFunc("GET /readyz", a.handleReady)
+	root.HandleFunc("GET /config.json", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, a.ui)
+	})
 	root.Handle("/v1/", requireAuth(recordPrincipal(v1)))
+	root.Handle("/", webui.Handler(issuerOrigin))
 
 	return a.logRequests(root)
+}
+
+func requireRole(role string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := auth.PrincipalFrom(r.Context()); !ok || !p.Can(role) {
+			writeError(w, http.StatusForbidden, "your account does not have the "+role+" role")
+			return
+		}
+		next(w, r)
+	}
+}
+
+// actor returns the name recorded against the caller's writes.
+func actor(r *http.Request) string {
+	p, _ := auth.PrincipalFrom(r.Context())
+	return p.Name()
 }
 
 // timePoint is the bitemporal coordinate of a read.
@@ -92,7 +144,7 @@ func (a *API) loadProjection(w http.ResponseWriter, r *http.Request) (*graph.Pro
 		writeError(w, http.StatusBadRequest, err.Error())
 		return nil, tp, false
 	}
-	p, err := a.graph.LoadProjection(r.Context(), a.tenantID, tp.ValidAt, tp.KnownAt)
+	p, err := a.store.LoadProjection(r.Context(), a.tenantID, tp.ValidAt, tp.KnownAt)
 	if err != nil {
 		a.internalError(w, r, "load projection", err)
 		return nil, tp, false
@@ -103,7 +155,7 @@ func (a *API) loadProjection(w http.ResponseWriter, r *http.Request) (*graph.Pro
 func (a *API) handleReady(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	if err := a.graph.Ping(ctx); err != nil {
+	if err := a.store.Ping(ctx); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "database unavailable")
 		return
 	}
@@ -200,7 +252,48 @@ func (a *API) handleTraverse(dir graph.Direction) http.HandlerFunc {
 	}
 }
 
-func (a *API) handleListIBS(w http.ResponseWriter, r *http.Request) {
+func (a *API) handleMap(w http.ResponseWriter, r *http.Request) {
+	id, ok := entityID(w, r)
+	if !ok {
+		return
+	}
+	p, tp, ok := a.loadProjection(w, r)
+	if !ok {
+		return
+	}
+	nodes, relationships, found := p.Map(id)
+	if !found {
+		writeError(w, http.StatusNotFound, "entity not found at this point in time")
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		timePoint
+		Nodes         []graph.MapNode      `json:"nodes"`
+		Relationships []graph.Relationship `json:"relationships"`
+	}{tp, nodes, relationships})
+}
+
+func (a *API) handleMe(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	if p.Roles == nil {
+		p.Roles = []string{}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		auth.Principal
+		Name string `json:"name"`
+	}{p, p.Name()})
+}
+
+func (a *API) handleTaxonomy(w http.ResponseWriter, r *http.Request) {
+	tax, err := a.store.LoadTaxonomy(r.Context())
+	if err != nil {
+		a.internalError(w, r, "load taxonomy", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, tax)
+}
+
+func (a *API) handleRegistry(w http.ResponseWriter, r *http.Request) {
 	tp, err := a.parseTimePoint(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -210,24 +303,160 @@ func (a *API) handleListIBS(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "known_at is not supported here: designations and tolerances record valid time only")
 		return
 	}
-	services, err := a.graph.ListImportantBusinessServices(r.Context(), a.tenantID, tp.ValidAt)
+	services, err := a.store.LoadRegistry(r.Context(), a.tenantID, tp.ValidAt)
 	if err != nil {
-		a.internalError(w, r, "list important business services", err)
+		a.internalError(w, r, "load registry", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {
-		ValidAt  time.Time                        `json:"valid_at"`
-		Services []store.ImportantBusinessService `json:"important_business_services"`
+		ValidAt  time.Time             `json:"valid_at"`
+		Services []store.RegistryEntry `json:"services"`
 	}{tp.ValidAt, services})
 }
 
-func entityID(w http.ResponseWriter, r *http.Request) (string, bool) {
-	id, err := uuid.Parse(r.PathValue("id"))
+func (a *API) handleProposeDesignation(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ServiceID              string  `json:"service_id"`
+		Rationale              string  `json:"rationale"`
+		AccountableExecutiveID *string `json:"accountable_executive_id"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	serviceID, ok := parseUUID(w, "service_id", body.ServiceID)
+	if !ok {
+		return
+	}
+	in := store.DesignationProposal{ServiceID: serviceID, Rationale: body.Rationale}
+	if body.AccountableExecutiveID != nil && *body.AccountableExecutiveID != "" {
+		executiveID, ok := parseUUID(w, "accountable_executive_id", *body.AccountableExecutiveID)
+		if !ok {
+			return
+		}
+		in.AccountableExecutiveID = &executiveID
+	}
+	id, err := a.store.ProposeDesignation(r.Context(), a.tenantID, actor(r), in)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "entity id must be a UUID")
+		a.writeStoreError(w, r, "propose designation", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"id": id, "status": store.StatusProposed})
+}
+
+func (a *API) handleProposeTolerance(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ServiceID string  `json:"service_id"`
+		Metric    string  `json:"metric"`
+		Threshold float64 `json:"threshold"`
+		Rationale string  `json:"rationale"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	serviceID, ok := parseUUID(w, "service_id", body.ServiceID)
+	if !ok {
+		return
+	}
+	id, err := a.store.ProposeTolerance(r.Context(), a.tenantID, actor(r), store.ToleranceProposal{
+		ServiceID: serviceID, Metric: body.Metric, Threshold: body.Threshold, Rationale: body.Rationale,
+	})
+	if err != nil {
+		a.writeStoreError(w, r, "propose tolerance", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"id": id, "status": store.StatusProposed})
+}
+
+type decideFunc func(ctx context.Context, tenantID uuid.UUID, actor, id string, action store.DecisionAction, note string) error
+
+func (a *API) handleDecide(action store.DecisionAction, decide decideFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := entityID(w, r)
+		if !ok {
+			return
+		}
+		var body struct {
+			Note string `json:"note"`
+		}
+		if r.ContentLength != 0 && !readJSON(w, r, &body) {
+			return
+		}
+		if err := decide(r.Context(), a.tenantID, actor(r), id, action, body.Note); err != nil {
+			a.writeStoreError(w, r, string(action), err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+const defaultAttestationDays = 90
+
+func (a *API) handleAttest(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Items     []store.AttestationTarget `json:"items"`
+		Note      string                    `json:"note"`
+		ValidDays int                       `json:"valid_days"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if body.ValidDays == 0 {
+		body.ValidDays = defaultAttestationDays
+	}
+	validFor := time.Duration(body.ValidDays) * 24 * time.Hour
+	if err := a.store.Attest(r.Context(), a.tenantID, actor(r), body.Items, body.Note, validFor); err != nil {
+		a.writeStoreError(w, r, "attest", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]int{"attested": len(body.Items)})
+}
+
+const maxBodyBytes = 1 << 20
+
+// readJSON decodes a JSON request body, rejecting unknown fields.
+func readJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		writeError(w, http.StatusBadRequest, "request body must be valid JSON with known fields only")
+		return false
+	}
+	return true
+}
+
+func parseUUID(w http.ResponseWriter, field, raw string) (string, bool) {
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, field+" must be a UUID")
 		return "", false
 	}
 	return id.String(), true
+}
+
+// writeStoreError maps store errors to responses. The store writes these
+// messages for end users, so they are returned as they are.
+func (a *API) writeStoreError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not found")
+	case errors.Is(err, store.ErrInvalid):
+		writeError(w, http.StatusUnprocessableEntity, userMessage(err, store.ErrInvalid))
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, userMessage(err, store.ErrConflict))
+	case errors.Is(err, store.ErrSelfApproval):
+		writeError(w, http.StatusForbidden, err.Error())
+	default:
+		a.internalError(w, r, op, err)
+	}
+}
+
+// userMessage strips the sentinel prefix from a wrapped store error.
+func userMessage(err, sentinel error) string {
+	return strings.TrimPrefix(err.Error(), sentinel.Error()+": ")
+}
+
+func entityID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	return parseUUID(w, "id", r.PathValue("id"))
 }
 
 func emptyIfNil[T any](s []T) []T {

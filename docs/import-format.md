@@ -15,6 +15,15 @@ YAML carries everything. CSV carries entities and relationships only.
 | Audited | Each applied import adds an audit log entry with the actor and counts. |
 | Provenance | Imported versions have source `imported` and confidence 1. |
 
+Designations and tolerances follow the approval lifecycle:
+
+| In the document | Effect |
+|---|---|
+| With `approved_by` and `approved_at` | Recorded as approved and in force, replacing the approved record in force |
+| Without them | Recorded as a proposal awaiting approval. Any approved record stays in force. |
+
+`approved_by` must not be the importing actor.
+
 Corrections (rewriting what was true in the past) are not supported by import
 yet.
 

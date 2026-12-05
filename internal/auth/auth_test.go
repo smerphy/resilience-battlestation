@@ -65,7 +65,7 @@ func (f *fakeIssuer) token(t *testing.T, signer jose.Signer, issuer, audience, s
 			IssuedAt: jwt.NewNumericDate(time.Now().Add(-time.Minute)),
 			Expiry:   jwt.NewNumericDate(expiry),
 		}).
-		Claims(map[string]any{"email": "resilience.lead@haldenvale.example"}).
+		Claims(map[string]any{"email": "resilience.lead@haldenvale.example", "groups": []string{"grp-resilience", "grp-unrelated", "grp-board"}}).
 		Serialize()
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +76,10 @@ func (f *fakeIssuer) token(t *testing.T, signer jose.Signer, issuer, audience, s
 func TestOIDCAuthenticate(t *testing.T) {
 	issuer := newFakeIssuer(t)
 	ctx := context.Background()
-	authn, err := NewOIDC(ctx, issuer.server.URL, "battlestation")
+	authn, err := NewOIDC(ctx, OIDCConfig{
+		Issuer: issuer.server.URL, Audience: "battlestation", RolesClaim: "groups",
+		RoleMap: map[string]string{"grp-resilience": RoleEditor, "grp-board": RoleApprover},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,8 +89,11 @@ func TestOIDCAuthenticate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("valid token rejected: %v", err)
 	}
-	if principal.Subject != "user-1" || principal.Email != "resilience.lead@haldenvale.example" {
+	if principal.Subject != "user-1" || principal.Name() != "resilience.lead@haldenvale.example" {
 		t.Errorf("unexpected principal: %+v", principal)
+	}
+	if !principal.Can(RoleEditor) || !principal.Can(RoleApprover) || !principal.Can(RoleViewer) || len(principal.Roles) != 2 {
+		t.Errorf("unexpected roles: %v", principal.Roles)
 	}
 
 	otherKey, _ := rsa.GenerateKey(rand.Reader, 2048)
@@ -108,21 +114,32 @@ func TestOIDCAuthenticate(t *testing.T) {
 	}
 }
 
-func TestDevToken(t *testing.T) {
-	authn := NewDevToken("a-long-development-token-0123456789")
-	if _, err := authn.Authenticate(context.Background(), "a-long-development-token-0123456789"); err != nil {
-		t.Errorf("correct token rejected: %v", err)
+func TestDevTokens(t *testing.T) {
+	const editor, approver = "a-long-development-token-0123456789", "another-development-token-9876543210"
+	authn := NewDevTokens(editor, approver)
+	ctx := context.Background()
+
+	p, err := authn.Authenticate(ctx, editor)
+	if err != nil || p.Subject != "dev-editor" || !p.Can(RoleEditor) || !p.Can(RoleApprover) {
+		t.Errorf("editor token: %+v, %v", p, err)
 	}
-	for _, bad := range []string{"", "a-long-development-token", "a-long-development-token-0123456789x"} {
-		if _, err := authn.Authenticate(context.Background(), bad); !errors.Is(err, ErrUnauthenticated) {
+	p, err = authn.Authenticate(ctx, approver)
+	if err != nil || p.Subject != "dev-approver" || p.Can(RoleEditor) || !p.Can(RoleApprover) || !p.Can(RoleViewer) {
+		t.Errorf("approver token: %+v, %v", p, err)
+	}
+	for _, bad := range []string{"", "a-long-development-token", editor + "x"} {
+		if _, err := authn.Authenticate(ctx, bad); !errors.Is(err, ErrUnauthenticated) {
 			t.Errorf("token %q: got %v, want ErrUnauthenticated", bad, err)
 		}
+	}
+	if (Principal{Subject: "nobody"}).Can(RoleViewer) {
+		t.Error("a principal with no roles must not be a viewer")
 	}
 }
 
 func TestMiddleware(t *testing.T) {
 	const token = "a-long-development-token-0123456789"
-	handler := Middleware(NewDevToken(token), func(w http.ResponseWriter, r *http.Request) {
+	handler := Middleware(NewDevTokens(token, ""), func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 	})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if p, ok := PrincipalFrom(r.Context()); !ok || p.Subject == "" {

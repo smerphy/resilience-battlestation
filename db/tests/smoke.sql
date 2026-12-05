@@ -109,16 +109,44 @@ select pg_temp.expect_error($s$
    where id = '20000000-0000-0000-0000-000000000002'
 $s$, '23001', 'superseded version is immutable');
 
--- 4. Regulatory facts.
-insert into impact_tolerance (tenant_id, service_entity_id, metric, threshold, rationale)
-values ('00000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000001',
-        'max_duration', 14400, 'Customers cannot make urgent payments beyond four hours');
+-- 4. Regulatory facts: propose, then approve by someone else.
+insert into impact_tolerance (tenant_id, id, service_entity_id, metric, threshold, rationale, proposed_by)
+values ('00000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-000000000001',
+        '10000000-0000-0000-0000-000000000001', 'max_duration', 14400,
+        'Customers cannot make urgent payments beyond four hours', 'alice');
 
 select pg_temp.expect_error($s$
-  insert into impact_tolerance (tenant_id, service_entity_id, metric, threshold, rationale)
+  insert into impact_tolerance (tenant_id, service_entity_id, metric, threshold, rationale, proposed_by)
   values ('00000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000001',
-          'max_duration', 7200, 'Conflicting threshold')
-$s$, '23P01', 'second concurrent tolerance for the same metric rejected');
+          'max_duration', 7200, 'Second open proposal', 'alice')
+$s$, '23505', 'second open proposal for the same metric rejected');
+
+select pg_temp.expect_error($s$
+  update impact_tolerance set threshold = 1 where id = '40000000-0000-0000-0000-000000000001'
+$s$, '23001', 'editing a proposal rejected');
+
+select pg_temp.expect_error($s$
+  update impact_tolerance set status = 'approved', decided_by = 'alice', decided_at = now()
+   where id = '40000000-0000-0000-0000-000000000001'
+$s$, '23514', 'self-approval rejected');
+
+update impact_tolerance
+   set status = 'approved', decided_by = 'bob', decided_at = now(), valid_period = tstzrange(now(), null)
+ where id = '40000000-0000-0000-0000-000000000001';
+
+select pg_temp.expect_error($s$
+  insert into impact_tolerance (tenant_id, service_entity_id, metric, threshold, rationale, proposed_by, status, decided_by, decided_at)
+  values ('00000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000001',
+          'max_duration', 7200, 'Conflicting approved threshold', 'alice', 'approved', 'bob', now())
+$s$, '23P01', 'second approved tolerance in force for the same metric rejected');
+
+select pg_temp.expect_error($s$
+  update impact_tolerance set status = 'withdrawn' where id = '40000000-0000-0000-0000-000000000001'
+$s$, '23001', 'approved tolerance cannot change status');
+
+select pg_temp.expect_error($s$
+  delete from impact_tolerance where id = '40000000-0000-0000-0000-000000000001'
+$s$, '23001', 'tolerance delete rejected');
 
 select pg_temp.expect_error($s$
   insert into attestation (tenant_id, attested_by, expires_at)

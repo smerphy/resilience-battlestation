@@ -5,7 +5,7 @@ Phases are ordered by dependency. Durations are not estimated yet.
 | Phase | Outcome | Scope |
 |---|---|---|
 | 0. Foundations (done) | A graph that can be loaded and queried at a point in time | Schema, Go service skeleton, auth, synthetic bank dataset, CSV and YAML import |
-| 1. Registry and maps | Resilience team can maintain IBS, tolerances and maps in the tool | IBS registry, tolerance approval, service map and data-flow views, attestation workflow |
+| 1. Registry and maps (done) | Resilience team can maintain IBS, tolerances and maps in the tool | IBS registry, tolerance approval, service map and data-flow views, attestation workflow |
 | 2. Analysis and evidence | First regulatory output generated from the graph | Single points of failure, recovery-time mismatch, concentration, self-assessment export |
 | 3. Discovery | Maps stay current without manual upkeep | Two connectors first (cloud provider, service catalogue or CMDB), reconciliation, drift alerts |
 | 4. Scenario testing | Severe but plausible scenarios run and recorded | Scenario library, simulation, test records, findings and remediation |
@@ -32,14 +32,20 @@ Phases 0 to 2 are the minimum useful product.
    firm.
 3. Intellectual property ownership if the tool is later offered to other firms.
 
-## Carried forward from phase 0
+## Carried forward
 
 | Gap | Needed by |
 |---|---|
-| Authorisation: any authenticated caller reads the whole graph | Phase 1, before real data is loaded |
+| Web sign-in with OIDC is untested against a real identity provider | Before first deployment |
+| Authorisation is by role only; every viewer sees the whole graph | When access must be scoped by service or team |
+| Anyone with the editor role can attest to anything; ownership is not checked | Phase 2 |
+| Attestation history is not carried onto the historical copy made when a record changes | Phase 2, for point-in-time evidence |
+| The map is edited by import only; there is no in-app editing of entities or relationships | Phase 2 |
+| A data flow names its data asset in free text, not by reference to the entity | Phase 2 |
+| Ending a designation leaves its tolerances in force | Phase 2 |
 | Tenant is fixed per server from configuration | When a second firm is hosted on one instance |
-| Import cannot retire records or correct history | Phase 1 |
-| Projection is rebuilt from the database on every request | Phase 2, when analysis runs repeatedly |
+| Import cannot retire records or correct history | Phase 2 |
+| Projection is rebuilt from the database on every request; the UI loads the whole graph | Phase 2, when analysis runs repeatedly |
 | Import writes row by row | Phase 3, for connector-scale volumes |
 | Migration checksums | First production install |
-| No web UI | Phase 1 |
+| No CI workflow | Before a second contributor |

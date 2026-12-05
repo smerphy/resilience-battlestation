@@ -257,19 +257,27 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 	switch cfg.AuthMode {
 	case config.AuthModeOIDC:
 		discoverCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		authenticator, err = auth.NewOIDC(discoverCtx, cfg.OIDCIssuer, cfg.OIDCAudience)
+		authenticator, err = auth.NewOIDC(discoverCtx, auth.OIDCConfig{
+			Issuer: cfg.OIDCIssuer, Audience: cfg.OIDCAudience,
+			RolesClaim: cfg.OIDCRolesClaim, RoleMap: cfg.OIDCRoleMap,
+		})
 		cancel()
 		if err != nil {
 			return err
 		}
 	case config.AuthModeDevToken:
 		log.Warn("auth mode dev-token is for local development only; use oidc in any shared environment")
-		authenticator = auth.NewDevToken(cfg.DevToken)
+		authenticator = auth.NewDevTokens(cfg.DevToken, cfg.DevApproverToken)
+	}
+
+	ui := httpapi.UIConfig{AuthMode: cfg.AuthMode}
+	if cfg.AuthMode == config.AuthModeOIDC {
+		ui.OIDCIssuer, ui.OIDCClientID, ui.OIDCScopes = cfg.OIDCIssuer, cfg.OIDCClientID, cfg.OIDCScopes
 	}
 
 	server := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           httpapi.New(st, cfg.TenantID, authenticator, log).Handler(),
+		Handler:           httpapi.New(st, cfg.TenantID, authenticator, ui, log).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      60 * time.Second,

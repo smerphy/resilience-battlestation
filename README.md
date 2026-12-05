@@ -5,9 +5,10 @@ It maps customers and important business services down to the people,
 processes, technology, facilities, information and third parties that deliver
 them, and generates regulatory evidence from that map.
 
-Status: phase 0 of the [roadmap](docs/roadmap.md). The graph can be loaded
-from YAML or CSV and queried at any point in time through an authenticated
-read API. There is no web UI yet.
+Status: phase 1 of the [roadmap](docs/roadmap.md). The graph loads from YAML or
+CSV and can be queried at any point in time. A web UI covers the service
+registry (designations and impact tolerances with four-eyes approval), service
+maps and data flows, and attestation.
 
 ## Documents
 
@@ -31,13 +32,15 @@ read API. There is no web UI yet.
 | `internal/store` | Connection pool, tenant-scoped transactions, migration runner, read queries |
 | `internal/graph` | In-memory point-in-time projection and traversals |
 | `internal/importer` | YAML and CSV loading, validation, idempotent apply |
-| `internal/auth` | Bearer-token authentication (OIDC, development token) |
-| `internal/httpapi` | Read API |
+| `internal/auth` | Bearer-token authentication and roles (OIDC, development tokens) |
+| `internal/httpapi` | HTTP API |
+| `internal/webui` | Serves the built web UI, embedded in the binary |
+| `web` | Web UI source (React, TypeScript) |
 | `data/synthetic-bank` | Fictional bank dataset for development, tests and demos |
 
 ## Quick start
 
-Requires Go 1.25 or later and PostgreSQL 15 or later.
+Requires Go 1.25 or later, Node 22 or later and PostgreSQL 15 or later.
 
 ```sh
 make build
@@ -55,13 +58,19 @@ export BATTLESTATION_DATABASE_URL=postgres://battlestation_login:...@localhost:5
 export BATTLESTATION_TENANT_ID=$(bin/battlestation tenant-create -slug halden-vale -name "Halden Vale Bank")
 bin/battlestation import data/synthetic-bank/bank.yaml
 
-# 4. Serve with a development token.
+# 4. Serve with development sign-in, then open http://localhost:8080.
 export BATTLESTATION_AUTH_MODE=dev-token
-export BATTLESTATION_DEV_TOKEN=$(openssl rand -hex 24)
-bin/battlestation serve &
-curl -H "Authorization: Bearer $BATTLESTATION_DEV_TOKEN" \
-  "localhost:8080/v1/entities?kind=business_service"
+export BATTLESTATION_DEV_TOKEN=$(openssl rand -hex 24)           # editor and approver
+export BATTLESTATION_DEV_APPROVER_TOKEN=$(openssl rand -hex 24)  # second approver
+bin/battlestation serve
 ```
+
+The UI asks for a development token. Approving a proposal needs a different
+person from the one who made it, so sign in with the second token to approve
+what the first proposed.
+
+`make build` runs `npm ci` and builds the UI. `go build ./cmd/battlestation`
+alone still works and produces an API-only binary.
 
 ## Configuration
 
@@ -73,7 +82,23 @@ curl -H "Authorization: Bearer $BATTLESTATION_DEV_TOKEN" \
 | `BATTLESTATION_AUTH_MODE` | `serve` | `oidc` (default) or `dev-token` |
 | `BATTLESTATION_OIDC_ISSUER` | `serve` | Issuer URL, required for `oidc` |
 | `BATTLESTATION_OIDC_AUDIENCE` | `serve` | Expected token audience, required for `oidc` |
-| `BATTLESTATION_DEV_TOKEN` | `serve` | Shared secret of at least 32 characters, required for `dev-token` |
+| `BATTLESTATION_OIDC_CLIENT_ID` | `serve` | Client ID the web UI signs in with (authorization code flow with PKCE) |
+| `BATTLESTATION_OIDC_SCOPES` | `serve` | Scopes the web UI requests, default `openid profile email` |
+| `BATTLESTATION_OIDC_ROLES_CLAIM` | `serve` | Token claim listing roles or groups, default `roles` |
+| `BATTLESTATION_OIDC_ROLE_MAP` | `serve` | Maps claim values to roles, for example `grp-resilience=editor,grp-board=approver`. Without it the claim must contain `viewer`, `editor` or `approver`. |
+| `BATTLESTATION_DEV_TOKEN` | `serve` | Shared secret of at least 32 characters, required for `dev-token`. Acts as an editor and approver. |
+| `BATTLESTATION_DEV_APPROVER_TOKEN` | `serve` | Optional second development identity, an approver |
+
+## Roles
+
+| Role | Can |
+|---|---|
+| `viewer` | Read the graph, maps and registry |
+| `editor` | Also propose and withdraw designations and tolerances, and attest |
+| `approver` | Also approve, reject and end designations and tolerances |
+
+Any role grants read access. A signed-in user with no role sees nothing. Nobody
+can approve their own proposal; the database enforces this as well as the API.
 
 `dev-token` is for local development only. Any shared environment uses `oidc`.
 

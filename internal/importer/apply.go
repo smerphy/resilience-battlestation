@@ -364,6 +364,64 @@ func (a *applier) applyRelationship(spec RelationshipSpec, counts *Counts) error
 	return nil
 }
 
+// decided describes how one designation or tolerance spec maps onto its
+// table. Table and column names are constants chosen by the caller.
+type decided struct {
+	table     string
+	periodCol string
+	// approvedBy is empty for a proposal.
+	approvedBy string
+	// lookup finds the open row with the given status and reports whether its
+	// content matches the spec.
+	lookup func(status string) (id string, same bool, err error)
+	// insert writes the spec with the given status.
+	insert func(status string) error
+}
+
+const (
+	statusProposed = "proposed"
+	statusApproved = "approved"
+)
+
+// applyDecided reconciles a spec with the lifecycle tables. A spec carrying
+// an approval replaces the approved row in force. A spec without one replaces
+// the open proposal and leaves any approved row in force.
+func (a *applier) applyDecided(d decided, counts *Counts) error {
+	status := statusProposed
+	if d.approvedBy != "" {
+		status = statusApproved
+		if d.approvedBy == a.actor {
+			return fmt.Errorf("approved_by %q is the importing actor; approval must come from someone else", d.approvedBy)
+		}
+	}
+
+	id, same, err := d.lookup(status)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		counts.Created++
+		return d.insert(status)
+	case err != nil:
+		return fmt.Errorf("read open record: %w", err)
+	case same:
+		counts.Unchanged++
+		return nil
+	}
+
+	if status == statusApproved {
+		_, err = a.tx.Exec(a.ctx, `update `+d.table+` set `+d.periodCol+` = tstzrange(lower(`+d.periodCol+`), now()) where id = $1`, id)
+	} else {
+		_, err = a.tx.Exec(a.ctx, `
+			update `+d.table+` set status = 'withdrawn', decided_by = $2, decided_at = now(),
+			       decision_note = 'Replaced by a later import'
+			where id = $1`, id, a.actor)
+	}
+	if err != nil {
+		return fmt.Errorf("close open record: %w", err)
+	}
+	counts.Updated++
+	return d.insert(status)
+}
+
 func (a *applier) applyIBS(spec IBSSpec, counts *Counts) error {
 	serviceID := a.refs[spec.Service].id
 	var executive *string
@@ -371,59 +429,65 @@ func (a *applier) applyIBS(spec IBSSpec, counts *Counts) error {
 		id := a.refs[spec.AccountableExecutive].id
 		executive = &id
 	}
-	approvedBy := nullable(spec.ApprovedBy)
+	decidedBy := nullable(spec.ApprovedBy)
 
-	var id string
-	var same bool
-	err := a.tx.QueryRow(a.ctx, `
-		select id::text,
-		       rationale = $2 and accountable_executive_entity_id is not distinct from $3::uuid
-		         and approved_by is not distinct from $4 and approved_at is not distinct from $5::timestamptz
-		from important_business_service
-		where service_entity_id = $1 and upper_inf(designated_period)`,
-		serviceID, spec.Rationale, executive, approvedBy, spec.ApprovedAt).Scan(&id, &same)
-
-	insert, err := a.closeIfChanged(err, same, id, counts,
-		`update important_business_service set designated_period = tstzrange(lower(designated_period), now()) where id = $1`)
-	if err != nil || !insert {
-		return err
-	}
-	if _, err := a.tx.Exec(a.ctx, `
-		insert into important_business_service
-		  (tenant_id, service_entity_id, rationale, accountable_executive_entity_id, approved_by, approved_at)
-		values ($1, $2, $3, $4, $5, $6)`,
-		a.tenantID, serviceID, spec.Rationale, executive, approvedBy, spec.ApprovedAt); err != nil {
-		return fmt.Errorf("insert designation: %w", err)
-	}
-	return nil
+	return a.applyDecided(decided{
+		table: "important_business_service", periodCol: "designated_period", approvedBy: spec.ApprovedBy,
+		lookup: func(status string) (id string, same bool, err error) {
+			err = a.tx.QueryRow(a.ctx, `
+				select id::text,
+				       rationale = $3 and accountable_executive_entity_id is not distinct from $4::uuid
+				         and decided_by is not distinct from $5 and decided_at is not distinct from $6::timestamptz
+				from important_business_service
+				where service_entity_id = $1 and status = $2::decision_status and upper_inf(designated_period)`,
+				serviceID, status, spec.Rationale, executive, decidedBy, spec.ApprovedAt).Scan(&id, &same)
+			return id, same, err
+		},
+		insert: func(status string) error {
+			_, err := a.tx.Exec(a.ctx, `
+				insert into important_business_service
+				  (tenant_id, service_entity_id, rationale, accountable_executive_entity_id,
+				   proposed_by, status, decided_by, decided_at)
+				values ($1, $2, $3, $4, $5, $6::decision_status, $7, $8)`,
+				a.tenantID, serviceID, spec.Rationale, executive, a.actor, status, decidedBy, spec.ApprovedAt)
+			if err != nil {
+				return fmt.Errorf("insert designation: %w", err)
+			}
+			return nil
+		},
+	}, counts)
 }
 
 func (a *applier) applyTolerance(spec ToleranceSpec, counts *Counts) error {
 	serviceID := a.refs[spec.Service].id
-	approvedBy := nullable(spec.ApprovedBy)
+	decidedBy := nullable(spec.ApprovedBy)
 
-	var id string
-	var same bool
-	err := a.tx.QueryRow(a.ctx, `
-		select id::text,
-		       threshold = $3::float8::numeric and rationale = $4
-		         and approved_by is not distinct from $5 and approved_at is not distinct from $6::timestamptz
-		from impact_tolerance
-		where service_entity_id = $1 and metric = $2 and upper_inf(valid_period)`,
-		serviceID, spec.Metric, spec.Threshold, spec.Rationale, approvedBy, spec.ApprovedAt).Scan(&id, &same)
-
-	insert, err := a.closeIfChanged(err, same, id, counts,
-		`update impact_tolerance set valid_period = tstzrange(lower(valid_period), now()) where id = $1`)
-	if err != nil || !insert {
-		return err
-	}
-	if _, err := a.tx.Exec(a.ctx, `
-		insert into impact_tolerance (tenant_id, service_entity_id, metric, threshold, rationale, approved_by, approved_at)
-		values ($1, $2, $3, $4::float8::numeric, $5, $6, $7)`,
-		a.tenantID, serviceID, spec.Metric, spec.Threshold, spec.Rationale, approvedBy, spec.ApprovedAt); err != nil {
-		return fmt.Errorf("insert tolerance: %w", err)
-	}
-	return nil
+	return a.applyDecided(decided{
+		table: "impact_tolerance", periodCol: "valid_period", approvedBy: spec.ApprovedBy,
+		lookup: func(status string) (id string, same bool, err error) {
+			err = a.tx.QueryRow(a.ctx, `
+				select id::text,
+				       threshold = $4::float8::numeric and rationale = $5
+				         and decided_by is not distinct from $6 and decided_at is not distinct from $7::timestamptz
+				from impact_tolerance
+				where service_entity_id = $1 and metric = $2 and status = $3::decision_status
+				  and upper_inf(valid_period)`,
+				serviceID, spec.Metric, status, spec.Threshold, spec.Rationale, decidedBy, spec.ApprovedAt).Scan(&id, &same)
+			return id, same, err
+		},
+		insert: func(status string) error {
+			_, err := a.tx.Exec(a.ctx, `
+				insert into impact_tolerance
+				  (tenant_id, service_entity_id, metric, threshold, rationale,
+				   proposed_by, status, decided_by, decided_at)
+				values ($1, $2, $3, $4::float8::numeric, $5, $6, $7::decision_status, $8, $9)`,
+				a.tenantID, serviceID, spec.Metric, spec.Threshold, spec.Rationale, a.actor, status, decidedBy, spec.ApprovedAt)
+			if err != nil {
+				return fmt.Errorf("insert tolerance: %w", err)
+			}
+			return nil
+		},
+	}, counts)
 }
 
 func (a *applier) applyRecovery(spec RecoverySpec, counts *Counts) error {

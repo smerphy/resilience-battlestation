@@ -1,9 +1,14 @@
 # HTTP API
 
-Read-only in phase 0. All `/v1` routes need `Authorization: Bearer <token>`.
-The server serves one tenant, set by `BATTLESTATION_TENANT_ID`. Any
-authenticated caller can read the whole graph; finer-grained authorisation is
-not built yet.
+All `/v1` routes need `Authorization: Bearer <token>` and a role. The server
+serves one tenant, set by `BATTLESTATION_TENANT_ID`.
+
+| Role | Routes |
+|---|---|
+| any authenticated caller | `GET /v1/me` |
+| viewer (implied by any role) | Every other `GET` |
+| editor | Propose, withdraw, attest |
+| approver | Approve, reject, end |
 
 ## Point in time
 
@@ -27,7 +32,34 @@ Responses echo both values.
 | `GET /v1/entities/{id}` | One entity |
 | `GET /v1/entities/{id}/dependencies?kind=&max_depth=` | Everything the entity relies on, transitively |
 | `GET /v1/entities/{id}/dependents?kind=&max_depth=` | Everything that relies on the entity, transitively |
-| `GET /v1/important-business-services` | Designated services with impact tolerances. Accepts `valid_at` only. |
+| `GET /v1/entities/{id}/map` | The entity, everything that relies on it and everything it relies on, with all relationships between them |
+| `GET /v1/registry` | Every business service with its designation, tolerances, open proposals and gaps. Accepts `valid_at` only. |
+| `GET /v1/taxonomy` | Entity kinds, relationship types and tolerance metrics |
+| `GET /v1/me` | The caller's name and roles |
+| `GET /config.json` | Sign-in settings for the web UI. No authentication. |
+
+Entities and relationships carry `version_id` and an `attestation` with status
+`current`, `expired` or `unattested`, judged at `valid_at`.
+
+## Writes
+
+Bodies are JSON. Unknown fields are rejected.
+
+| Route | Role | Body |
+|---|---|---|
+| `POST /v1/designations` | editor | `service_id`, `rationale`, optional `accountable_executive_id` |
+| `POST /v1/tolerances` | editor | `service_id`, `metric`, `threshold` (in the metric's unit), `rationale` |
+| `POST /v1/{designations,tolerances}/{id}/approve` | approver | optional `note` |
+| `POST /v1/{designations,tolerances}/{id}/reject` | approver | `note` (required) |
+| `POST /v1/{designations,tolerances}/{id}/withdraw` | editor | optional `note` |
+| `POST /v1/{designations,tolerances}/{id}/end` | approver | optional `note` |
+| `POST /v1/attestations` | editor | `items` (1 to 500 of `{type, version_id}`), optional `note`, `valid_days` (1 to 366, default 90) |
+
+Proposals return 201 with the new `id`. Decisions return 204. Every write is
+recorded in the audit log under the caller's email, or subject if the token
+has no email.
+
+Attesting fails as a whole if any item is no longer the current version.
 
 Traversals follow only relationship types that propagate failure, so ownership
 and data-flow edges are ignored. Each result has:
@@ -61,7 +93,10 @@ Errors are JSON: `{"error": "message"}`.
 
 | Status | Cause |
 |---|---|
-| 400 | Malformed timestamp, entity ID or `max_depth` |
+| 400 | Malformed timestamp, ID, `max_depth` or request body |
 | 401 | Missing or invalid token |
-| 404 | Entity does not exist at that point in time |
+| 403 | Missing role, or approving your own proposal |
+| 404 | Entity does not exist at that point in time, or record not found |
+| 409 | The request does not fit the current state, for example an open proposal already exists |
+| 422 | The request can never succeed as written, for example an empty rationale |
 | 500 | Server fault; detail is in the server log only |

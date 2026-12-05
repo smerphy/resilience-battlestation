@@ -37,7 +37,6 @@ import (
 const (
 	loginRole     = "battlestation_test_login"
 	loginPassword = "test-only"
-	devToken      = "integration-test-token-0123456789abcdef"
 )
 
 // newStore creates a migrated database and returns a store connected as a
@@ -288,13 +287,13 @@ func TestImportIsIdempotentAndBitemporal(t *testing.T) {
 	}
 
 	toleranceAt := func(validAt time.Time) float64 {
-		services, err := st.ListImportantBusinessServices(context.Background(), tenantID, validAt)
+		services, err := st.LoadRegistry(context.Background(), tenantID, validAt)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, svc := range services {
 			if svc.ServiceName == "Make a payment" {
-				for _, tol := range svc.ImpactTolerances {
+				for _, tol := range svc.Tolerances {
 					if tol.Metric == "max_duration" {
 						return tol.Threshold
 					}
@@ -430,36 +429,121 @@ func TestTenantIsolationAndLeastPrivilege(t *testing.T) {
 	}
 }
 
+// tokens maps bearer tokens to principals for API tests.
+type tokens map[string]auth.Principal
+
+func (t tokens) Authenticate(_ context.Context, token string) (auth.Principal, error) {
+	if p, ok := t[token]; ok {
+		return p, nil
+	}
+	return auth.Principal{}, auth.ErrUnauthenticated
+}
+
+const (
+	viewerToken   = "viewer"
+	editorToken   = "editor"
+	approverToken = "approver"
+	bothToken     = "both"
+	noRoleToken   = "norole"
+	devToken      = editorToken
+)
+
+var testPrincipals = tokens{
+	viewerToken:   {Subject: "vera", Roles: []string{auth.RoleViewer}},
+	editorToken:   {Subject: "ed", Email: "ed@haldenvale.example", Roles: []string{auth.RoleEditor}},
+	approverToken: {Subject: "ann", Email: "ann@haldenvale.example", Roles: []string{auth.RoleApprover}},
+	bothToken:     {Subject: "bo", Roles: []string{auth.RoleEditor, auth.RoleApprover}},
+	noRoleToken:   {Subject: "nobody"},
+}
+
+type apiClient struct {
+	t      *testing.T
+	server *httptest.Server
+}
+
+func newAPI(t *testing.T, st *store.Store, tenantID uuid.UUID) apiClient {
+	t.Helper()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	api := httpapi.New(st, tenantID, testPrincipals, httpapi.UIConfig{AuthMode: "dev-token"}, log)
+	server := httptest.NewServer(api.Handler())
+	t.Cleanup(server.Close)
+	return apiClient{t: t, server: server}
+}
+
+// do sends a request and decodes a JSON response into out when out is set.
+func (c apiClient) do(method, path, token string, body, out any) int {
+	c.t.Helper()
+	var reader io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		reader = strings.NewReader(string(raw))
+	}
+	req, err := http.NewRequest(method, c.server.URL+path, reader)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if out != nil {
+		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+			c.t.Fatalf("decode %s %s: %v", method, path, err)
+		}
+	}
+	return resp.StatusCode
+}
+
+func (c apiClient) expect(want int, method, path, token string, body any) {
+	c.t.Helper()
+	var failure struct {
+		Error string `json:"error"`
+	}
+	var out any
+	if want >= 400 {
+		out = &failure
+	}
+	if got := c.do(method, path, token, body, out); got != want {
+		c.t.Errorf("%s %s as %q: status %d, want %d", method, path, token, got, want)
+	} else if want >= 400 && failure.Error == "" {
+		c.t.Errorf("%s %s: error response has no message", method, path)
+	}
+}
+
+func (c apiClient) registry(serviceID string) store.RegistryEntry {
+	c.t.Helper()
+	var out struct {
+		Services []store.RegistryEntry `json:"services"`
+	}
+	if got := c.do(http.MethodGet, "/v1/registry", viewerToken, nil, &out); got != http.StatusOK {
+		c.t.Fatalf("registry: status %d", got)
+	}
+	for _, svc := range out.Services {
+		if svc.ServiceID == serviceID {
+			return svc
+		}
+	}
+	c.t.Fatalf("service %s not in registry", serviceID)
+	return store.RegistryEntry{}
+}
+
 func TestHTTPAPI(t *testing.T) {
 	st := newStore(t)
 	tenantID := newTenant(t, st, "halden-vale")
 	apply(t, st, tenantID, loadBank(t))
 	time.Sleep(25 * time.Millisecond)
 
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	server := httptest.NewServer(httpapi.New(st, tenantID, auth.NewDevToken(devToken), log).Handler())
-	defer server.Close()
-
+	api := newAPI(t, st, tenantID)
 	get := func(path, token string, out any) int {
 		t.Helper()
-		req, err := http.NewRequest(http.MethodGet, server.URL+path, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		if out != nil {
-			if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-				t.Fatalf("decode %s: %v", path, err)
-			}
-		}
-		return resp.StatusCode
+		return api.do(http.MethodGet, path, token, nil, out)
 	}
 
 	for path, want := range map[string]int{
@@ -526,16 +610,73 @@ func TestHTTPAPI(t *testing.T) {
 		}
 	}
 
-	var ibs struct {
-		Services []store.ImportantBusinessService `json:"important_business_services"`
+	var registry struct {
+		Services []store.RegistryEntry `json:"services"`
 	}
-	if got := get("/v1/important-business-services", devToken, &ibs); got != http.StatusOK || len(ibs.Services) != 4 {
-		t.Fatalf("important business services: status %d, %d services", got, len(ibs.Services))
+	if got := get("/v1/registry", devToken, &registry); got != http.StatusOK || len(registry.Services) != 5 {
+		t.Fatalf("registry: status %d, %d services, want 200 and 5", got, len(registry.Services))
 	}
-	for _, svc := range ibs.Services {
-		if svc.ServiceName == "" || len(svc.ImpactTolerances) == 0 {
-			t.Errorf("service %+v lacks a name or tolerances", svc)
+	designated, proposed := 0, 0
+	for _, svc := range registry.Services {
+		if svc.Designation != nil {
+			designated++
+			if len(svc.Tolerances) == 0 || len(svc.Gaps) != 0 {
+				t.Errorf("%s: %d tolerances in force, gaps %v", svc.ServiceName, len(svc.Tolerances), svc.Gaps)
+			}
 		}
+		if svc.ProposedDesignation != nil {
+			proposed++
+			if svc.ServiceName != "View balance and transactions" || len(svc.ProposedTolerances) != 1 {
+				t.Errorf("unexpected proposal on %s: %+v", svc.ServiceName, svc)
+			}
+		}
+	}
+	if designated != 3 || proposed != 1 {
+		t.Errorf("%d designated and %d proposed services, want 3 and 1", designated, proposed)
+	}
+
+	// Map: the focus, everything above it and everything beneath it.
+	var serviceMap struct {
+		Nodes         []graph.MapNode      `json:"nodes"`
+		Relationships []graph.Relationship `json:"relationships"`
+	}
+	if got := get("/v1/entities/"+paymentsID+"/map", devToken, &serviceMap); got != http.StatusOK {
+		t.Fatalf("map: status %d", got)
+	}
+	roles := map[string]int{}
+	for _, n := range serviceMap.Nodes {
+		roles[n.Role]++
+	}
+	if roles[graph.RoleFocus] != 1 || roles[graph.RoleUpstream] != 3 || roles[graph.RoleDownstream] < 20 {
+		t.Errorf("map roles: %v", roles)
+	}
+	flows := 0
+	for _, r := range serviceMap.Relationships {
+		if r.Type == "flows_to" {
+			flows++
+		}
+	}
+	if flows == 0 {
+		t.Error("map has no data-flow relationships")
+	}
+
+	var me struct {
+		Name  string   `json:"name"`
+		Roles []string `json:"roles"`
+	}
+	if got := get("/v1/me", noRoleToken, &me); got != http.StatusOK || me.Name != "nobody" || len(me.Roles) != 0 {
+		t.Errorf("me without roles: status %d, %+v", got, me)
+	}
+	if got := get("/v1/graph", noRoleToken, nil); got != http.StatusForbidden {
+		t.Errorf("graph without a role: %d, want 403", got)
+	}
+	var config httpapi.UIConfig
+	if got := get("/config.json", "", &config); got != http.StatusOK || config.AuthMode != "dev-token" {
+		t.Errorf("config: status %d, %+v", got, config)
+	}
+	var tax store.Taxonomy
+	if got := get("/v1/taxonomy", viewerToken, &tax); got != http.StatusOK || len(tax.ToleranceMetrics) != 5 || len(tax.EntityKinds) != 15 {
+		t.Errorf("taxonomy: status %d, %+v", got, tax)
 	}
 
 	past := url.QueryEscape(time.Now().Add(-time.Hour).Format(time.RFC3339))
@@ -552,7 +693,7 @@ func TestHTTPAPI(t *testing.T) {
 		"/v1/entities/" + uuid.NewString():                  http.StatusNotFound,
 		"/v1/entities/" + hsmID + "?valid_at=" + past:       http.StatusNotFound,
 		"/v1/entities/" + hsmID + "/dependents?max_depth=0": http.StatusBadRequest,
-		"/v1/important-business-services?known_at=" + past:  http.StatusBadRequest,
+		"/v1/registry?known_at=" + past:                     http.StatusBadRequest,
 		"/v1/nonexistent":                                   http.StatusNotFound,
 		"/v1/entities/" + hsmID:                             http.StatusOK,
 	} {
@@ -560,4 +701,219 @@ func TestHTTPAPI(t *testing.T) {
 			t.Errorf("GET %s: %d, want %d", path, got, want)
 		}
 	}
+}
+
+func TestDesignationAndToleranceLifecycle(t *testing.T) {
+	st := newStore(t)
+	tenantID := newTenant(t, st, "halden-vale")
+	apply(t, st, tenantID, loadBank(t))
+	api := newAPI(t, st, tenantID)
+
+	mortgageID := entityIDByKey(t, st, tenantID, "svc-mortgage-servicing")
+	cooID := entityIDByKey(t, st, tenantID, "role-coo")
+	ledgerID := entityIDByKey(t, st, tenantID, "app-core-ledger")
+	post := http.MethodPost
+
+	propose := func(token, path string, body map[string]any) string {
+		t.Helper()
+		var out struct {
+			ID string `json:"id"`
+		}
+		if got := api.do(post, path, token, body, &out); got != http.StatusCreated || out.ID == "" {
+			t.Fatalf("POST %s: status %d", path, got)
+		}
+		return out.ID
+	}
+	designation := map[string]any{
+		"service_id": mortgageID, "rationale": "Missed collections cause arrears.", "accountable_executive_id": cooID,
+	}
+	tolerance := func(threshold float64) map[string]any {
+		return map[string]any{"service_id": mortgageID, "metric": "max_duration", "threshold": threshold, "rationale": "Collections can slip two days."}
+	}
+
+	// Role and input checks.
+	api.expect(http.StatusForbidden, post, "/v1/designations", viewerToken, designation)
+	api.expect(http.StatusForbidden, post, "/v1/designations", approverToken, designation)
+	api.expect(http.StatusUnprocessableEntity, post, "/v1/designations", editorToken,
+		map[string]any{"service_id": mortgageID, "rationale": "  "})
+	api.expect(http.StatusUnprocessableEntity, post, "/v1/designations", editorToken,
+		map[string]any{"service_id": ledgerID, "rationale": "Not a business service"})
+	api.expect(http.StatusBadRequest, post, "/v1/designations", editorToken,
+		map[string]any{"service_id": mortgageID, "rationale": "x", "surprise": true})
+	api.expect(http.StatusUnprocessableEntity, post, "/v1/tolerances", editorToken, tolerance(0))
+	api.expect(http.StatusUnprocessableEntity, post, "/v1/tolerances", editorToken,
+		map[string]any{"service_id": mortgageID, "metric": "vibes", "threshold": 1, "rationale": "x"})
+
+	// A tolerance cannot be approved before the service is designated.
+	early := propose(editorToken, "/v1/tolerances", tolerance(172800))
+	api.expect(http.StatusConflict, post, "/v1/tolerances/"+early+"/approve", approverToken, nil)
+
+	// Propose, then four eyes on approval.
+	designationID := propose(bothToken, "/v1/designations", designation)
+	api.expect(http.StatusConflict, post, "/v1/designations", editorToken, designation)
+	api.expect(http.StatusForbidden, post, "/v1/designations/"+designationID+"/approve", editorToken, nil)
+	api.expect(http.StatusForbidden, post, "/v1/designations/"+designationID+"/approve", bothToken, nil)
+	api.expect(http.StatusUnprocessableEntity, post, "/v1/designations/"+designationID+"/reject", approverToken, nil)
+	api.expect(http.StatusNotFound, post, "/v1/designations/"+uuid.NewString()+"/approve", approverToken, nil)
+
+	if entry := api.registry(mortgageID); entry.Designation != nil || entry.ProposedDesignation == nil ||
+		entry.ProposedDesignation.ProposedBy != "bo" {
+		t.Fatalf("before approval: %+v", entry)
+	}
+	api.expect(http.StatusNoContent, post, "/v1/designations/"+designationID+"/approve", approverToken, map[string]any{"note": "Agreed at committee"})
+	api.expect(http.StatusConflict, post, "/v1/designations/"+designationID+"/approve", approverToken, nil)
+
+	entry := api.registry(mortgageID)
+	if entry.Designation == nil || entry.ProposedDesignation != nil ||
+		*entry.Designation.DecidedBy != "ann@haldenvale.example" ||
+		*entry.Designation.AccountableExecutiveName != "Chief Operating Officer" {
+		t.Fatalf("after approval: %+v", entry.Designation)
+	}
+	if len(entry.Gaps) != 1 || entry.Gaps[0] != store.GapNoDurationTolerance {
+		t.Errorf("gaps after designation: %v", entry.Gaps)
+	}
+
+	// The tolerance can now be approved, which closes the gap.
+	api.expect(http.StatusNoContent, post, "/v1/tolerances/"+early+"/approve", approverToken, nil)
+	entry = api.registry(mortgageID)
+	if len(entry.Tolerances) != 1 || entry.Tolerances[0].Threshold != 172800 || len(entry.Gaps) != 0 {
+		t.Fatalf("after tolerance approval: %+v", entry)
+	}
+
+	// A new proposal does not displace the tolerance in force until approved.
+	tighter := propose(editorToken, "/v1/tolerances", tolerance(86400))
+	entry = api.registry(mortgageID)
+	if len(entry.Tolerances) != 1 || entry.Tolerances[0].Threshold != 172800 || len(entry.ProposedTolerances) != 1 {
+		t.Fatalf("with open proposal: %+v", entry)
+	}
+	api.expect(http.StatusNoContent, post, "/v1/tolerances/"+tighter+"/reject", approverToken, map[string]any{"note": "Not evidenced"})
+	api.expect(http.StatusConflict, post, "/v1/tolerances/"+tighter+"/withdraw", editorToken, nil)
+
+	withdrawn := propose(editorToken, "/v1/tolerances", tolerance(90000))
+	api.expect(http.StatusForbidden, post, "/v1/tolerances/"+withdrawn+"/withdraw", approverToken, nil)
+	api.expect(http.StatusNoContent, post, "/v1/tolerances/"+withdrawn+"/withdraw", editorToken, nil)
+
+	replacement := propose(editorToken, "/v1/tolerances", tolerance(86400))
+	api.expect(http.StatusNoContent, post, "/v1/tolerances/"+replacement+"/approve", approverToken, nil)
+	entry = api.registry(mortgageID)
+	if len(entry.Tolerances) != 1 || entry.Tolerances[0].Threshold != 86400 || len(entry.ProposedTolerances) != 0 {
+		t.Fatalf("after replacement: %+v", entry)
+	}
+
+	// Ending needs an approver and only works on a record in force.
+	api.expect(http.StatusForbidden, post, "/v1/tolerances/"+replacement+"/end", editorToken, nil)
+	api.expect(http.StatusConflict, post, "/v1/tolerances/"+early+"/end", approverToken, nil)
+	api.expect(http.StatusNoContent, post, "/v1/designations/"+designationID+"/end", approverToken, nil)
+	if entry := api.registry(mortgageID); entry.Designation != nil {
+		t.Errorf("designation still in force after end: %+v", entry.Designation)
+	}
+
+	// Every write is in the audit log under the caller's name.
+	if n := count(t, st, tenantID, `select count(*) from audit_log where actor = 'ann@haldenvale.example' and action like '%.approve'`); n != 3 {
+		t.Errorf("%d approvals audited for ann, want 3", n)
+	}
+	if broken := count(t, st, tenantID, `
+		select count(*) from (
+			select prev_hash, lag(hash) over (order by seq) as expected from audit_log
+		) c where prev_hash is distinct from expected`); broken != 0 {
+		t.Errorf("%d audit entries do not link to the previous hash", broken)
+	}
+}
+
+func TestAttestationWorkflow(t *testing.T) {
+	st := newStore(t)
+	tenantID := newTenant(t, st, "halden-vale")
+	apply(t, st, tenantID, loadBank(t))
+	time.Sleep(25 * time.Millisecond)
+	api := newAPI(t, st, tenantID)
+
+	gatewayID := entityIDByKey(t, st, tenantID, "app-payments-gateway")
+	type graphBody struct {
+		Entities      []graph.Entity       `json:"entities"`
+		Relationships []graph.Relationship `json:"relationships"`
+	}
+	load := func() (graph.Entity, graph.Relationship) {
+		t.Helper()
+		var g graphBody
+		if got := api.do(http.MethodGet, "/v1/graph", viewerToken, nil, &g); got != http.StatusOK {
+			t.Fatalf("graph: status %d", got)
+		}
+		var gateway graph.Entity
+		for _, e := range g.Entities {
+			if e.ID == gatewayID {
+				gateway = e
+			}
+		}
+		for _, r := range g.Relationships {
+			if r.SourceID == gatewayID && r.Type == "depends_on" {
+				return gateway, r
+			}
+		}
+		t.Fatal("gateway dependency not found")
+		return gateway, graph.Relationship{}
+	}
+
+	gateway, dependency := load()
+	if gateway.Attestation.Status != graph.AttestationUnattested || dependency.Attestation.Status != graph.AttestationUnattested {
+		t.Fatalf("fresh import should be unattested: %+v %+v", gateway.Attestation, dependency.Attestation)
+	}
+
+	items := []map[string]string{
+		{"type": "entity", "version_id": gateway.VersionID},
+		{"type": "relationship", "version_id": dependency.VersionID},
+	}
+	post := http.MethodPost
+	api.expect(http.StatusForbidden, post, "/v1/attestations", viewerToken, map[string]any{"items": items})
+	api.expect(http.StatusUnprocessableEntity, post, "/v1/attestations", editorToken, map[string]any{"items": []any{}})
+	api.expect(http.StatusUnprocessableEntity, post, "/v1/attestations", editorToken, map[string]any{"items": items, "valid_days": 9999})
+	api.expect(http.StatusUnprocessableEntity, post, "/v1/attestations", editorToken,
+		map[string]any{"items": []map[string]string{{"type": "planet", "version_id": gateway.VersionID}}})
+	// A relationship version ID passed as an entity is not a current entity version.
+	api.expect(http.StatusConflict, post, "/v1/attestations", editorToken,
+		map[string]any{"items": []map[string]string{{"type": "entity", "version_id": dependency.VersionID}}})
+
+	api.expect(http.StatusCreated, post, "/v1/attestations", editorToken, map[string]any{"items": items, "note": "Reviewed with the service owner", "valid_days": 30})
+	time.Sleep(25 * time.Millisecond)
+
+	gateway, dependency = load()
+	for name, a := range map[string]graph.Attestation{"entity": gateway.Attestation, "relationship": dependency.Attestation} {
+		if a.Status != graph.AttestationCurrent || a.AttestedBy == nil || *a.AttestedBy != "ed@haldenvale.example" {
+			t.Errorf("%s attestation: %+v", name, a)
+		}
+		if a.ExpiresAt == nil || time.Until(*a.ExpiresAt) < 29*24*time.Hour || time.Until(*a.ExpiresAt) > 31*24*time.Hour {
+			t.Errorf("%s attestation expiry: %v", name, a.ExpiresAt)
+		}
+	}
+
+	// Looking past the expiry shows the attestation as expired.
+	var later graphBody
+	future := url.QueryEscape(time.Now().Add(40 * 24 * time.Hour).Format(time.RFC3339))
+	api.do(http.MethodGet, "/v1/graph?valid_at="+future, viewerToken, nil, &later)
+	for _, e := range later.Entities {
+		if e.ID == gatewayID && e.Attestation.Status != graph.AttestationExpired {
+			t.Errorf("attestation 40 days on: %+v", e.Attestation)
+		}
+	}
+
+	// A change creates a new version, which nobody has attested to yet, and
+	// the old version can no longer be attested.
+	staleVersion := gateway.VersionID
+	changed := loadBank(t)
+	for i := range changed.Entities {
+		if changed.Entities[i].Key == "app-payments-gateway" {
+			changed.Entities[i].Name = "Payments gateway v2"
+		}
+	}
+	apply(t, st, tenantID, changed)
+	time.Sleep(25 * time.Millisecond)
+
+	gateway, dependency = load()
+	if gateway.Attestation.Status != graph.AttestationUnattested || gateway.VersionID == staleVersion {
+		t.Errorf("changed entity should need attesting again: %+v", gateway)
+	}
+	if dependency.Attestation.Status != graph.AttestationCurrent {
+		t.Errorf("unchanged relationship lost its attestation: %+v", dependency.Attestation)
+	}
+	api.expect(http.StatusConflict, post, "/v1/attestations", editorToken,
+		map[string]any{"items": []map[string]string{{"type": "entity", "version_id": staleVersion}}})
 }
