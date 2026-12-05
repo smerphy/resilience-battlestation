@@ -92,3 +92,25 @@ export function useLoad<T>(path: string | null): Loaded<T> {
 
   return { ...state, reload };
 }
+
+/** Requests a generated document and saves it under the name the server gives. */
+export async function download(session: Session, path: string): Promise<void> {
+  const response = await fetch(path, { method: "POST", headers: { Authorization: `Bearer ${session.token}` } });
+  if (response.status === 401) {
+    await session.expired();
+    throw new ApiError("Your session has expired.", 401);
+  }
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null);
+    throw new ApiError(payload?.error ?? `Request failed with status ${response.status}.`, response.status);
+  }
+  const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "download.html";
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}

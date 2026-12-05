@@ -6,7 +6,7 @@ Phases are ordered by dependency. Durations are not estimated yet.
 |---|---|---|
 | 0. Foundations (done) | A graph that can be loaded and queried at a point in time | Schema, Go service skeleton, auth, synthetic bank dataset, CSV and YAML import |
 | 1. Registry and maps (done) | Resilience team can maintain IBS, tolerances and maps in the tool | IBS registry, tolerance approval, service map and data-flow views, attestation workflow |
-| 2. Analysis and evidence | First regulatory output generated from the graph | Single points of failure, recovery-time mismatch, concentration, self-assessment export |
+| 2. Analysis and evidence (done) | First regulatory output generated from the graph | Single points of failure, recovery-time mismatch, concentration, self-assessment export |
 | 3. Discovery | Maps stay current without manual upkeep | Two connectors first (cloud provider, service catalogue or CMDB), reconciliation, drift alerts |
 | 4. Scenario testing | Severe but plausible scenarios run and recorded | Scenario library, simulation, test records, findings and remediation |
 | 5. Live incidents | Tolerance position visible during an incident | Incident tool integration, tolerance clock, notification drafts |
@@ -38,14 +38,18 @@ Phases 0 to 2 are the minimum useful product.
 |---|---|
 | Web sign-in with OIDC is untested against a real identity provider | Before first deployment |
 | Authorisation is by role only; every viewer sees the whole graph | When access must be scoped by service or team |
-| Anyone with the editor role can attest to anything; ownership is not checked | Phase 2 |
-| Attestation history is not carried onto the historical copy made when a record changes | Phase 2, for point-in-time evidence |
-| The map is edited by import only; there is no in-app editing of entities or relationships | Phase 2 |
-| A data flow names its data asset in free text, not by reference to the entity | Phase 2 |
-| Ending a designation leaves its tolerances in force | Phase 2 |
+| Anyone with the editor role can attest to anything; ownership is not checked | Before the first export goes to a board |
+| Attestation history is not carried onto the historical copy made when a record changes | Before the first export goes to a board |
+| The map is edited by import only; there is no in-app editing of entities or relationships | Phase 3 |
+| A data flow names its data asset in free text, not by reference to the entity | Phase 3 |
 | Tenant is fixed per server from configuration | When a second firm is hosted on one instance |
-| Import cannot retire records or correct history | Phase 2 |
-| Projection is rebuilt from the database on every request; the UI loads the whole graph | Phase 2, when analysis runs repeatedly |
+| Import cannot retire records or correct history | Phase 3 |
+| Projection is rebuilt from the database on every request, including each analysis run; the UI loads the whole graph | When the graph outgrows a few thousand entities |
+| Analysis does not check that a substitute is independent of its primary, or that it has the capacity | Phase 4, with scenario testing |
+| Vulnerabilities cannot be accepted, assigned or given a remediation plan | Phase 4 |
+| The self-assessment draft omits scenario testing, lessons learned, remediation and communications | Phases 4 and 5 |
+| Exports are regenerated on demand; the generated document is not stored or hashed | Before the first export goes to a board |
+| Regulatory facts are read at valid time only, so a past export shows later corrections to designations | Before the first export goes to a board |
 | Import writes row by row | Phase 3, for connector-scale volumes |
 | Migration checksums | First production install |
 | No CI workflow | Before a second contributor |

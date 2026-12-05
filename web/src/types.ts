@@ -114,3 +114,33 @@ export interface UIConfig {
   oidc_client_id?: string;
   oidc_scopes?: string;
 }
+
+export type Severity = "critical" | "high" | "medium" | "low";
+
+export interface FindingImpact {
+  service_id: string;
+  service_name: string;
+  path: { id: string; name: string; kind: string }[];
+  tolerance_seconds?: number;
+}
+
+export interface Finding {
+  id: string;
+  type: string;
+  severity: Severity;
+  title: string;
+  detail: string;
+  entity_id?: string;
+  entity_name?: string;
+  entity_kind?: string;
+  impacts: FindingImpact[];
+  customer_segments: string[];
+}
+
+export interface AnalysisResponse {
+  valid_at: string;
+  findings: Finding[];
+  by_severity: Record<Severity, number>;
+  by_type: Record<string, number>;
+  services_analysed: number;
+}

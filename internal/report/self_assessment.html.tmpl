@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operational resilience self-assessment: {{.Firm}}</title>
+<style>
+  :root { --ink: #191919; --muted: #5f5f5f; --rule: #cfcfcd; --tint: #f3f3f2; }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; padding: 32px 24px 64px; max-width: 920px; color: var(--ink);
+         font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 36px 0 8px; padding-top: 12px; border-top: 2px solid var(--ink); }
+  h3 { font-size: 16px; margin: 24px 0 6px; }
+  h4 { font-size: 13px; margin: 16px 0 4px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  p { margin: 0 0 8px; }
+  .muted { color: var(--muted); }
+  .notice { border: 1px solid var(--rule); background: var(--tint); padding: 12px 14px; margin: 16px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 12px; }
+  th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--rule); }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; }
+  td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  dl.meta { display: grid; grid-template-columns: max-content 1fr; gap: 2px 16px; margin: 12px 0; }
+  dl.meta dt { color: var(--muted); }
+  dl.meta dd { margin: 0; }
+  .sev { font-weight: 650; white-space: nowrap; }
+  .gap { margin: 6px 0; padding: 6px 10px; border-left: 3px solid var(--ink); background: var(--tint); }
+  section.service { break-inside: avoid-page; }
+  tr { break-inside: avoid; }
+  @media print { body { padding: 0; max-width: none; font-size: 11pt; } h2 { break-after: avoid; } a { color: inherit; } }
+</style>
+</head>
+<body>
+
+<h1>Operational resilience self-assessment</h1>
+<p class="muted">Working draft generated from recorded data</p>
+
+<dl class="meta">
+  <dt>Firm</dt><dd>{{.Firm}}</dd>
+  <dt>Position as at</dt><dd>{{datetime .ValidAt}}</dd>
+  <dt>Generated</dt><dd>{{datetime .GeneratedAt}} by {{.GeneratedBy}}</dd>
+</dl>
+
+<div class="notice">
+  <p><strong>Status of this document.</strong> This is a draft for review. It is not a self-assessment until the board
+  has reviewed and approved it. Everything in it is taken from the records held at the date above;
+  section 5 lists what it does not cover.</p>
+</div>
+
+<h2>1. Summary</h2>
+<table>
+  <tbody>
+    <tr><td>Important business services</td><td class="num">{{len .Services}}</td></tr>
+    <tr><td>Business services not designated</td><td class="num">{{len .NotDesignated}}</td></tr>
+    <tr><td>Designations and tolerances awaiting approval</td><td class="num">{{.OpenProposals}}</td></tr>
+    <tr><td>Vulnerabilities identified</td><td class="num">{{len .Findings}}</td></tr>
+    <tr><td>&nbsp;&nbsp;Critical</td><td class="num">{{index .BySeverity "critical"}}</td></tr>
+    <tr><td>&nbsp;&nbsp;High</td><td class="num">{{index .BySeverity "high"}}</td></tr>
+    <tr><td>&nbsp;&nbsp;Medium</td><td class="num">{{index .BySeverity "medium"}}</td></tr>
+    <tr><td>&nbsp;&nbsp;Low</td><td class="num">{{index .BySeverity "low"}}</td></tr>
+  </tbody>
+</table>
+
+<h2>2. Important business services and impact tolerances</h2>
+{{if not .Services}}<p>No important business services were designated at this date.</p>{{end}}
+{{range .Services}}
+<section class="service">
+  <h3>{{.Entry.ServiceName}}</h3>
+  {{with .Entry.ServiceDescription}}<p class="muted">{{.}}</p>{{end}}
+  {{with .Entry.Designation}}
+  <dl class="meta">
+    <dt>Why it is important</dt><dd>{{.Rationale}}</dd>
+    <dt>Accountable executive</dt><dd>{{with .AccountableExecutiveName}}{{.}}{{else}}Not recorded{{end}}</dd>
+    <dt>Designation approved</dt><dd>{{deref .DecidedBy}}, {{dateptr .DecidedAt}}</dd>
+  </dl>
+  {{end}}
+  <p><span class="muted">Customers who use it:</span> {{if .CustomerSegments}}{{join .CustomerSegments ", "}}{{else}}none recorded{{end}}</p>
+  {{range .Entry.Gaps}}<p class="gap">Gap: {{gap .}}</p>{{end}}
+  <h4>Impact tolerances</h4>
+  {{if .Entry.Tolerances}}
+  <table>
+    <thead><tr><th>Measure</th><th>Threshold</th><th>Rationale</th><th>Approved</th></tr></thead>
+    <tbody>
+    {{range .Entry.Tolerances}}
+      <tr><td>{{.MetricLabel}}</td><td class="num">{{threshold .Unit .Threshold}}</td><td>{{.Rationale}}</td>
+          <td>{{deref .DecidedBy}}, {{dateptr .DecidedAt}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p>No impact tolerance is approved for this service.</p>{{end}}
+</section>
+{{end}}
+
+<h2>3. Mapping</h2>
+<p>Each important business service is mapped to the people, processes, technology, facilities, information and
+third parties needed to deliver it. The lists below are every resource the service relies on, directly or indirectly.</p>
+{{range .Services}}
+<section class="service">
+  <h3>{{.Entry.ServiceName}}</h3>
+  <p>{{.Mapped}} supporting resources are mapped. {{.Attested}} of them have a current attestation from a named person.</p>
+  <table>
+    <thead><tr><th>Resource type</th><th>Count</th><th>Resources</th></tr></thead>
+    <tbody>
+    {{range .Resources}}
+      <tr><td>{{.Label}}</td><td class="num">{{len .Names}}</td><td>{{join .Names ", "}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+
+<h2>4. Vulnerabilities</h2>
+{{if .Findings}}
+<p>Identified by analysing the maps against the approved impact tolerances and recorded recovery objectives.
+Section 6 describes the method. Remediation plans are not held in this system yet.</p>
+<table>
+  <thead><tr><th>Severity</th><th>Vulnerability</th><th>Services affected</th></tr></thead>
+  <tbody>
+  {{range .Findings}}
+    <tr>
+      <td class="sev">{{title .Severity}}</td>
+      <td><strong>{{.Title}}</strong><br><span class="muted">{{findingType .Type}}.</span> {{.Detail}}
+        {{range .Impacts}}{{if gt (len .Path) 1}}<br><span class="muted">{{path .}}{{with .ToleranceSeconds}} (tolerance {{duration .}}){{end}}</span>{{end}}{{end}}
+        {{if .CustomerSegments}}<br><span class="muted">Customers: {{join .CustomerSegments ", "}}</span>{{end}}</td>
+      <td>{{services .}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}<p>The analysis identified no vulnerabilities at this date.</p>{{end}}
+
+<h2>5. What this document does not cover</h2>
+<p>These parts of a self-assessment are not generated yet and must be added before board review.</p>
+<ul>
+  <li>Scenario testing: the testing plan, the severe but plausible scenarios used, and the results.</li>
+  <li>Lessons learned from tests and incidents.</li>
+  <li>Remediation plans and timescales for the vulnerabilities in section 4.</li>
+  <li>Communication strategy for disruption.</li>
+  <li>The methodology used to identify important business services and set tolerances, beyond the rationales recorded here.</li>
+</ul>
+{{if .NotDesignated}}
+<p>Business services recorded but not designated as important: {{join .NotDesignated ", "}}.</p>
+{{end}}
+{{if .OpenProposals}}
+<p>{{.OpenProposals}} proposed designations or tolerances were awaiting approval and are not reflected above.</p>
+{{end}}
+
+<h2>6. How vulnerabilities are identified</h2>
+<p>Each dependency is recorded as hard or soft, and with or without a substitute.</p>
+<table>
+  <thead><tr><th>Vulnerability</th><th>Rule</th></tr></thead>
+  <tbody>
+    <tr><td>Single point of failure</td><td>A technology, facility, information or third-party resource reached from the service through hard dependencies with no substitute.</td></tr>
+    <tr><td>Key-person dependency</td><td>A person, or a team of two or fewer, reached the same way.</td></tr>
+    <tr><td>Recovery slower than tolerance</td><td>Such a resource has a recovery time, as last tested or else as targeted, longer than the service's maximum tolerable duration. Critical when the tested time breaches.</td></tr>
+    <tr><td>Failover slower than tolerance</td><td>A hard dependency has a substitute, but switching to it takes longer than the maximum tolerable duration.</td></tr>
+    <tr><td>Recovery objective missed in test</td><td>The last test took longer than the objective, but within tolerance.</td></tr>
+    <tr><td>No recovery objective</td><td>An application, datastore or third party the service cannot run without has no recovery time recorded.</td></tr>
+    <tr><td>Concentration</td><td>Two or more important business services rely on the same third party or facility by any path. High when three quarters or more do, or when it is a designated critical third party.</td></tr>
+    <tr><td>Map not attested</td><td>Resources supporting the service have no current attestation.</td></tr>
+  </tbody>
+</table>
+
+</body>
+</html>

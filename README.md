@@ -5,10 +5,11 @@ It maps customers and important business services down to the people,
 processes, technology, facilities, information and third parties that deliver
 them, and generates regulatory evidence from that map.
 
-Status: phase 1 of the [roadmap](docs/roadmap.md). The graph loads from YAML or
+Status: phase 2 of the [roadmap](docs/roadmap.md). The graph loads from YAML or
 CSV and can be queried at any point in time. A web UI covers the service
 registry (designations and impact tolerances with four-eyes approval), service
-maps and data flows, and attestation.
+maps and data flows, attestation, and vulnerabilities found by analysing the
+maps. A self-assessment draft can be exported as a printable document.
 
 ## Documents
 
@@ -31,6 +32,8 @@ maps and data flows, and attestation.
 | `db/migrations` | Forward-only SQL migrations, embedded in the binary |
 | `internal/store` | Connection pool, tenant-scoped transactions, migration runner, read queries |
 | `internal/graph` | In-memory point-in-time projection and traversals |
+| `internal/analysis` | Vulnerability rules run over the projection |
+| `internal/report` | Self-assessment content and its printable HTML |
 | `internal/importer` | YAML and CSV loading, validation, idempotent apply |
 | `internal/auth` | Bearer-token authentication and roles (OIDC, development tokens) |
 | `internal/httpapi` | HTTP API |

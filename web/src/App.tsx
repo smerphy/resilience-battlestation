@@ -3,16 +3,18 @@ import { AppCtx, request, type AppContext } from "./api";
 import { startSession, type Session, type SessionResult } from "./auth";
 import { formatDateTime } from "./format";
 import { Attestations } from "./pages/Attestations";
+import { Findings } from "./pages/Findings";
 import { Registry } from "./pages/Registry";
 import { ServiceMap } from "./pages/ServiceMap";
 import type { Me, Taxonomy } from "./types";
 
-type Route = { page: "registry" } | { page: "map"; entityId?: string } | { page: "attestations" };
+type Route = { page: "registry" } | { page: "map"; entityId?: string } | { page: "attestations" } | { page: "findings" };
 
 function parseRoute(hash: string): Route {
   const [, page, arg] = hash.replace(/^#/, "").split("/");
   if (page === "map") return { page: "map", entityId: arg || undefined };
   if (page === "attestations") return { page: "attestations" };
+  if (page === "findings") return { page: "findings" };
   return { page: "registry" };
 }
 
@@ -116,6 +118,7 @@ function Shell(props: { session: Session }) {
     { page: "registry", label: "Service registry", href: "#/registry" },
     { page: "map", label: "Service map", href: "#/map" },
     { page: "attestations", label: "Attestations", href: "#/attestations" },
+    { page: "findings", label: "Vulnerabilities", href: "#/findings" },
   ];
 
   return (
@@ -151,6 +154,7 @@ function Shell(props: { session: Session }) {
         {route.page === "registry" && <Registry />}
         {route.page === "map" && <ServiceMap entityId={route.entityId} />}
         {route.page === "attestations" && <Attestations />}
+        {route.page === "findings" && <Findings />}
       </main>
     </AppCtx.Provider>
   );

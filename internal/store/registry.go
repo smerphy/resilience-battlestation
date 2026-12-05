@@ -331,9 +331,25 @@ var (
 	}
 )
 
-// DecideDesignation applies an action to a designation.
+// DecideDesignation applies an action to a designation. Ending a designation
+// also ends the service's tolerances and withdraws its open tolerance
+// proposals: a tolerance only has meaning for an important business service.
 func (s *Store) DecideDesignation(ctx context.Context, tenantID uuid.UUID, actor, id string, action DecisionAction, note string) error {
-	return s.decide(ctx, tenantID, actor, id, action, note, designationTable, nil)
+	return s.decide(ctx, tenantID, actor, id, action, note, designationTable, nil, func(tx pgx.Tx) error {
+		const service = `(select service_entity_id from important_business_service where id = $1)`
+		if _, err := tx.Exec(ctx, `
+			update impact_tolerance set valid_period = tstzrange(lower(valid_period), now())
+			where status = 'approved' and upper_inf(valid_period) and service_entity_id = `+service, id); err != nil {
+			return fmt.Errorf("end tolerances: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `
+			update impact_tolerance set status = 'withdrawn', decided_by = $2, decided_at = now(),
+			       decision_note = 'Designation ended'
+			where status = 'proposed' and service_entity_id = `+service, id, actor); err != nil {
+			return fmt.Errorf("withdraw tolerance proposals: %w", err)
+		}
+		return nil
+	})
 }
 
 // DecideTolerance applies an action to a tolerance. A tolerance can only be
@@ -353,11 +369,11 @@ func (s *Store) DecideTolerance(ctx context.Context, tenantID uuid.UUID, actor, 
 			return fmt.Errorf("%w: approve the service's designation as an important business service first", ErrConflict)
 		}
 		return nil
-	})
+	}, nil)
 }
 
 func (s *Store) decide(ctx context.Context, tenantID uuid.UUID, actor, id string, action DecisionAction, note string,
-	t lifecycleTable, beforeApprove func(tx pgx.Tx) error) error {
+	t lifecycleTable, beforeApprove, afterEnd func(tx pgx.Tx) error) error {
 	note = strings.TrimSpace(note)
 	if action == ActionReject && note == "" {
 		return fmt.Errorf("%w: a note explaining the rejection is required", ErrInvalid)
@@ -435,6 +451,11 @@ func (s *Store) decide(ctx context.Context, tenantID uuid.UUID, actor, id string
 			if _, err := tx.Exec(ctx, `
 				update `+t.name+` set `+t.periodCol+` = tstzrange(lower(`+t.periodCol+`), now()) where id = $1`, id); err != nil {
 				return fmt.Errorf("end %s: %w", t.noun, err)
+			}
+			if afterEnd != nil {
+				if err := afterEnd(tx); err != nil {
+					return err
+				}
 			}
 
 		default:
@@ -575,4 +596,48 @@ func audit(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, actor, action, su
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+// RecordAudit appends one entry to the tenant's audit log, for events that
+// change nothing else, such as generating evidence.
+func (s *Store) RecordAudit(ctx context.Context, tenantID uuid.UUID, actor, action, subjectType, subjectID string, detail map[string]any) error {
+	return s.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		return audit(ctx, tx, tenantID, actor, action, subjectType, subjectID, detail)
+	})
+}
+
+// RecoveryObjective is the recovery target and test result for one entity.
+type RecoveryObjective struct {
+	RTOSeconds          float64
+	RPOSeconds          *float64
+	DemonstratedSeconds *float64
+	DemonstratedAt      *time.Time
+	EvidenceURI         *string
+}
+
+// LoadRecoveryObjectives returns the objectives in force at validAt, keyed by
+// entity ID.
+func (s *Store) LoadRecoveryObjectives(ctx context.Context, tenantID uuid.UUID, validAt time.Time) (map[string]RecoveryObjective, error) {
+	out := map[string]RecoveryObjective{}
+	err := s.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select entity_id::text, extract(epoch from rto)::float8, extract(epoch from rpo)::float8,
+			       extract(epoch from demonstrated_rto)::float8, demonstrated_at, evidence_uri
+			from recovery_objective
+			where valid_period @> $1::timestamptz`, validAt)
+		if err != nil {
+			return fmt.Errorf("query recovery objectives: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			var r RecoveryObjective
+			if err := rows.Scan(&id, &r.RTOSeconds, &r.RPOSeconds, &r.DemonstratedSeconds, &r.DemonstratedAt, &r.EvidenceURI); err != nil {
+				return fmt.Errorf("read recovery objectives: %w", err)
+			}
+			out[id] = r
+		}
+		return rows.Err()
+	})
+	return out, err
 }

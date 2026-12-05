@@ -160,6 +160,7 @@ relationships:
   - {type: supplied_by, source: app-payments-gateway, target: tp-scheme-gateway, criticality: critical}
   - {type: depends_on, source: app-fraud-engine, target: db-fraud-features, criticality: high}
   - {type: depends_on, source: app-core-ledger, target: db-ledger, criticality: critical}
+  - {type: depends_on, source: app-core-ledger, target: proc-eod-batch, criticality: high}
   - {type: depends_on, source: app-card-switch, target: app-core-ledger, dependency_mode: soft, substitutability: automatic, failover_time: 0s,
      attributes: {note: Stand-in authorisation against cached balances}}
   - {type: supplied_by, source: app-card-switch, target: tp-card-processor, criticality: critical}

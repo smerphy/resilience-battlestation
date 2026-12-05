@@ -114,13 +114,28 @@ Approving a proposal ends the record it replaces at the same instant.
 
 All of these are graph computations, not stored facts.
 
-| Finding | Rule |
-|---|---|
-| Single point of failure | A target with hard dependents, substitutability none, on every path from an IBS |
-| Recovery-time mismatch | A dependency's RTO (or demonstrated RTO) exceeds the duration tolerance of an IBS above it |
-| Key-person risk | An operated_by target of kind person or a one-member team |
-| Concentration | Many IBS reach the same third party, facility or cloud region |
-| Stale evidence | Version unattested, or last observed longer ago than the kind's freshness limit |
+Analysis covers services with an approved designation. A strict path is one
+made only of hard dependencies with no substitute: if anything on it fails, the
+service stops. A hard dependency with a substitute is an outage for its
+failover time. A soft dependency degrades the service and is not followed.
+
+| Finding | Severity | Rule |
+|---|---|---|
+| Single point of failure | Medium | A technology, facility, information or third-party entity on a strict path |
+| Key-person dependency | High | A person, or a team with a headcount of two or fewer, on a strict path |
+| Recovery slower than tolerance | Critical if tested, else high | An entity on a strict path whose demonstrated recovery time, or else its objective, exceeds the service's maximum tolerable duration |
+| Failover slower than tolerance | High | A hard dependency with a substitute whose failover time exceeds the maximum tolerable duration |
+| Recovery objective missed in test | Medium | Demonstrated time exceeds the objective but is within tolerance |
+| No recovery objective | Low | An application, datastore or third party on a strict path has none recorded |
+| Concentration | High or medium | Two or more designated services reach the same third party or facility by any path. High when three quarters or more do, or the third party is a designated critical third party |
+| Map not attested | Medium | Entities supporting the service have no current attestation |
+
+Every finding carries the path from the service to its subject and the
+customer segments that use the affected services.
+
+Not yet covered: freshness limits per kind, capacity (a substitute that cannot
+carry the load), and common-mode failure of a substitute that shares a
+dependency with its primary.
 
 ## Planned, not yet in the schema
 

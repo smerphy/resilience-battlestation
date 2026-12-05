@@ -34,6 +34,8 @@ Responses echo both values.
 | `GET /v1/entities/{id}/dependents?kind=&max_depth=` | Everything that relies on the entity, transitively |
 | `GET /v1/entities/{id}/map` | The entity, everything that relies on it and everything it relies on, with all relationships between them |
 | `GET /v1/registry` | Every business service with its designation, tolerances, open proposals and gaps. Accepts `valid_at` only. |
+| `GET /v1/analysis` | Vulnerabilities for the services designated at `valid_at`, with counts by severity and type. Accepts `valid_at` only. |
+| `POST /v1/self-assessment` | Self-assessment draft as a self-contained HTML attachment, or JSON with `format=json`. Accepts `valid_at`. Needs the viewer role. Every export is written to the audit log. |
 | `GET /v1/taxonomy` | Entity kinds, relationship types and tolerance metrics |
 | `GET /v1/me` | The caller's name and roles |
 | `GET /config.json` | Sign-in settings for the web UI. No authentication. |

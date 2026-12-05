@@ -378,6 +378,10 @@ textarea {
 .badge.attestation-expired {
   background: var(--status-warning-bg);
 }
+.badge.severity-high {
+  background: var(--status-warning-bg);
+}
+.badge.severity-critical,
 .badge.decision-rejected {
   background: var(--status-critical-bg);
 }
@@ -695,4 +699,44 @@ textarea {
     margin-left: 0;
     flex-wrap: wrap;
   }
+}
+
+/* Vulnerabilities */
+.page-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.finding {
+  margin-bottom: 10px;
+}
+.finding-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.finding-head h2 {
+  font-size: 15px;
+  margin: 0;
+}
+.finding-type {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.finding p {
+  margin: 6px 0 0;
+}
+.finding-impacts {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.finding-path {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }

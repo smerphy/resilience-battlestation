@@ -275,3 +275,77 @@ func lessEntity(a, b Entity) bool {
 	}
 	return a.ID < b.ID
 }
+
+// Hop records how a walk first reached an entity.
+type Hop struct {
+	Depth int
+	// From is the previous entity on the shortest path back to the start.
+	From string
+	// Via is the relationship that was followed.
+	Via Relationship
+}
+
+// Walk does a breadth-first walk from start over failure-propagating
+// relationships that follow accepts, and returns how each entity was first
+// reached. The start entity is not included.
+func (p *Projection) Walk(start string, dir Direction, follow func(Relationship) bool) map[string]Hop {
+	hops := make(map[string]Hop)
+	if _, ok := p.entities[start]; !ok {
+		return hops
+	}
+	adjacency := p.bySource
+	if dir == Dependents {
+		adjacency = p.byTarget
+	}
+	frontier := []string{start}
+	for depth := 1; len(frontier) > 0; depth++ {
+		var next []string
+		for _, id := range frontier {
+			for _, idx := range adjacency[id] {
+				r := p.relationships[idx]
+				if !follow(r) {
+					continue
+				}
+				neighbour := r.TargetID
+				if dir == Dependents {
+					neighbour = r.SourceID
+				}
+				if _, seen := hops[neighbour]; seen || neighbour == start {
+					continue
+				}
+				hops[neighbour] = Hop{Depth: depth, From: id, Via: r}
+				next = append(next, neighbour)
+			}
+		}
+		frontier = next
+	}
+	return hops
+}
+
+// PathTo rebuilds the entities on the walk's path from start to target,
+// both included. It returns nil when the walk did not reach target.
+func (p *Projection) PathTo(hops map[string]Hop, start, target string) []Entity {
+	if target == start {
+		return []Entity{p.entities[start]}
+	}
+	hop, ok := hops[target]
+	if !ok {
+		return nil
+	}
+	path := make([]Entity, hop.Depth+1)
+	for i, id := hop.Depth, target; i > 0; i-- {
+		path[i] = p.entities[id]
+		id = hops[id].From
+	}
+	path[0] = p.entities[start]
+	return path
+}
+
+// Outgoing returns the failure-propagating relationships whose source is id.
+func (p *Projection) Outgoing(id string) []Relationship {
+	out := make([]Relationship, 0, len(p.bySource[id]))
+	for _, idx := range p.bySource[id] {
+		out = append(out, p.relationships[idx])
+	}
+	return out
+}
