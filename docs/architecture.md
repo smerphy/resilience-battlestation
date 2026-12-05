@@ -55,6 +55,8 @@ The map describes a firm's weaknesses, so it is a high-value target.
   every policy evaluates to false and no rows are visible.
 - Migrations run as a separate owner role. Row-level security is forced, so the
   owner is also subject to policies.
+- The application role, `battlestation_app`, can insert and read. It can update
+  only the columns that supersede a version or end a period, and cannot delete.
 
 ## Deployment
 

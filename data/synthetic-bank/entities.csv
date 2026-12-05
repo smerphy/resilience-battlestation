@@ -1,0 +1,4 @@
+key,kind,name,description,attr.region,attr.owner
+k8s-nonprod,compute,Non-production cluster,Shared test and staging cluster,uk-south,platform
+app-statement-renderer,application,Statement renderer,Generates PDF statements,,digital
+db-statements,datastore,Statement archive,,,digital

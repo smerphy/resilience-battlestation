@@ -1,0 +1,3 @@
+type,source,target,dependency_mode,criticality,substitutability,failover_time,attr.note
+runs_on,app-statement-renderer,k8s-nonprod,hard,low,,,Awaiting migration to production cluster
+depends_on,app-statement-renderer,db-statements,hard,medium,manual,45m,

@@ -1,0 +1,276 @@
+# Halden Vale Bank: a fictional UK retail bank used for development, tests and
+# demos. Nothing here describes a real firm, supplier or person.
+#
+# The dataset deliberately contains weaknesses for later analysis phases:
+#   - single point of failure: one payments HSM with no substitute
+#   - recovery-time mismatch: core ledger RTO of 6h under a 4h tolerance
+#   - key-person risk: one mainframe batch specialist
+#   - concentration: most services reach the same cloud provider and region
+#   - fourth party: the card processor relies on the same cloud provider
+
+source: synthetic-bank
+
+entities:
+  # Customers
+  - {key: seg-retail, kind: customer_segment, name: Retail customers, attributes: {customers: 2400000}}
+  - {key: seg-vulnerable, kind: customer_segment, name: Vulnerable retail customers, attributes: {customers: 310000},
+     description: Retail customers flagged with one or more characteristics of vulnerability}
+  - {key: seg-sme, kind: customer_segment, name: Small business customers, attributes: {customers: 180000}}
+
+  # Business services
+  - {key: svc-outbound-payments, kind: business_service, name: Make a payment,
+     description: Send a Faster Payment from a current account}
+  - {key: svc-card-payments, kind: business_service, name: Pay by debit card,
+     description: Authorise debit card purchases at point of sale and online}
+  - {key: svc-cash, kind: business_service, name: Withdraw cash}
+  - {key: svc-account-access, kind: business_service, name: View balance and transactions}
+  - {key: svc-mortgage-servicing, kind: business_service, name: Mortgage payment collection}
+
+  # Channels
+  - {key: chan-mobile, kind: channel, name: Mobile app}
+  - {key: chan-web, kind: channel, name: Online banking}
+  - {key: chan-branch, kind: channel, name: Branch counter}
+  - {key: chan-contact-centre, kind: channel, name: Contact centre}
+  - {key: chan-atm, kind: channel, name: ATM estate}
+
+  # Processes
+  - {key: proc-payment-initiation, kind: process, name: Payment initiation and submission}
+  - {key: proc-fraud-screening, kind: process, name: Real-time fraud screening}
+  - {key: proc-card-authorisation, kind: process, name: Card authorisation}
+  - {key: proc-eod-batch, kind: process, name: End-of-day ledger batch}
+  - {key: proc-manual-payments, kind: process, name: Manual payment keying,
+     description: Contingency process for urgent payments when digital channels are down}
+
+  # Applications
+  - {key: app-mobile-api, kind: application, name: Mobile banking API}
+  - {key: app-web-banking, kind: application, name: Online banking web tier}
+  - {key: app-customer-auth, kind: application, name: Customer authentication service}
+  - {key: app-payments-gateway, kind: application, name: Payments gateway}
+  - {key: app-fraud-engine, kind: application, name: Fraud decision engine}
+  - {key: app-core-ledger, kind: application, name: Core banking ledger, attributes: {platform: mainframe}}
+  - {key: app-card-switch, kind: application, name: Card authorisation switch}
+  - {key: app-atm-controller, kind: application, name: ATM controller}
+  - {key: app-branch-teller, kind: application, name: Branch teller system}
+  - {key: app-payments-hsm, kind: application, name: Payments HSM,
+     description: Hardware security module signing outbound payment messages}
+
+  # Datastores
+  - {key: db-ledger, kind: datastore, name: Ledger database}
+  - {key: db-customer, kind: datastore, name: Customer profile store}
+  - {key: db-fraud-features, kind: datastore, name: Fraud feature store}
+
+  # Compute
+  - {key: k8s-prod-a, kind: compute, name: Production cluster A, attributes: {region: uk-south, zone: a}}
+  - {key: k8s-prod-b, kind: compute, name: Production cluster B, attributes: {region: uk-south, zone: b}}
+  - {key: mainframe-primary, kind: compute, name: Mainframe LPAR primary}
+  - {key: mainframe-dr, kind: compute, name: Mainframe LPAR recovery}
+
+  # Network
+  - {key: net-core-ldn, kind: network_device, name: London core switch pair}
+  - {key: net-edge-fw, kind: network_device, name: Internet edge firewalls}
+  - {key: net-scheme-link, kind: network_segment, name: Payment scheme private link}
+  - {key: net-dc-interconnect, kind: network_segment, name: Data centre interconnect}
+
+  # Facilities
+  - {key: fac-dc-london, kind: facility, name: London data centre}
+  - {key: fac-dc-manchester, kind: facility, name: Manchester data centre}
+  - {key: fac-ops-leeds, kind: facility, name: Leeds operations centre}
+
+  # People
+  - {key: team-payments-ops, kind: team, name: Payments operations, attributes: {headcount: 14}}
+  - {key: team-sre, kind: team, name: Site reliability engineering, attributes: {headcount: 9}}
+  - {key: team-mainframe, kind: team, name: Mainframe engineering, attributes: {headcount: 4}}
+  - {key: team-fraud-ops, kind: team, name: Fraud operations, attributes: {headcount: 22}}
+  - {key: role-coo, kind: role, name: Chief Operating Officer, attributes: {smf: SMF24}}
+  - {key: person-batch-specialist, kind: person, name: Mainframe batch specialist,
+     description: Only engineer able to restart the end-of-day batch after an abend}
+
+  # Information
+  - {key: data-payment-instructions, kind: data_asset, name: Payment instructions, attributes: {classification: confidential}}
+  - {key: data-customer-pii, kind: data_asset, name: Customer personal data, attributes: {classification: restricted}}
+  - {key: data-card-auth, kind: data_asset, name: Card authorisation messages, attributes: {classification: restricted}}
+
+  # Third parties
+  - {key: tp-stratus-cloud, kind: third_party, name: Stratus Cloud, attributes: {service: Public cloud hosting, designated_ctp: true}}
+  - {key: tp-scheme-gateway, kind: third_party, name: Kestrel Scheme Connect, attributes: {service: Faster Payments gateway}}
+  - {key: tp-card-processor, kind: third_party, name: Orrin Card Services, attributes: {service: Card processing}}
+  - {key: tp-telco, kind: third_party, name: Brightline Networks, attributes: {service: WAN and private links}}
+  - {key: tp-atm-operator, kind: third_party, name: Castlegate ATM Services, attributes: {service: ATM maintenance and cash replenishment}}
+
+relationships:
+  # Customers to services
+  - {type: consumes, source: seg-retail, target: svc-outbound-payments}
+  - {type: consumes, source: seg-retail, target: svc-card-payments}
+  - {type: consumes, source: seg-retail, target: svc-cash}
+  - {type: consumes, source: seg-retail, target: svc-account-access}
+  - {type: consumes, source: seg-retail, target: svc-mortgage-servicing}
+  - {type: consumes, source: seg-vulnerable, target: svc-outbound-payments}
+  - {type: consumes, source: seg-vulnerable, target: svc-cash, criticality: critical}
+  - {type: consumes, source: seg-vulnerable, target: svc-card-payments}
+  - {type: consumes, source: seg-sme, target: svc-outbound-payments, criticality: critical}
+  - {type: consumes, source: seg-sme, target: svc-account-access}
+
+  # Services to channels and processes
+  - {type: delivered_by, source: svc-outbound-payments, target: proc-payment-initiation, criticality: critical}
+  - {type: delivered_by, source: svc-outbound-payments, target: chan-mobile, dependency_mode: soft, substitutability: manual, failover_time: 30m}
+  - {type: delivered_by, source: svc-outbound-payments, target: chan-web, dependency_mode: soft, substitutability: manual, failover_time: 30m}
+  - {type: delivered_by, source: svc-outbound-payments, target: chan-branch, dependency_mode: soft}
+  - {type: delivered_by, source: svc-card-payments, target: proc-card-authorisation, criticality: critical}
+  - {type: delivered_by, source: svc-cash, target: chan-atm, dependency_mode: soft, substitutability: manual, failover_time: 1h}
+  - {type: delivered_by, source: svc-cash, target: chan-branch, dependency_mode: soft}
+  - {type: delivered_by, source: svc-account-access, target: chan-mobile, dependency_mode: soft}
+  - {type: delivered_by, source: svc-account-access, target: chan-web, dependency_mode: soft}
+  - {type: delivered_by, source: svc-account-access, target: chan-contact-centre, dependency_mode: soft}
+  - {type: delivered_by, source: svc-mortgage-servicing, target: proc-eod-batch, criticality: high}
+
+  # Channels to applications
+  - {type: depends_on, source: chan-mobile, target: app-mobile-api, criticality: critical}
+  - {type: depends_on, source: chan-web, target: app-web-banking, criticality: critical}
+  - {type: depends_on, source: chan-branch, target: app-branch-teller, criticality: high}
+  - {type: depends_on, source: chan-atm, target: app-atm-controller, criticality: critical}
+  - {type: depends_on, source: chan-contact-centre, target: app-branch-teller, criticality: high}
+  - {type: supplied_by, source: chan-atm, target: tp-atm-operator, criticality: high}
+
+  # Processes to applications and people
+  - {type: depends_on, source: proc-payment-initiation, target: app-payments-gateway, criticality: critical}
+  - {type: depends_on, source: proc-payment-initiation, target: proc-fraud-screening, criticality: high,
+     dependency_mode: soft, substitutability: manual, failover_time: 20m}
+  - {type: depends_on, source: proc-payment-initiation, target: proc-manual-payments, dependency_mode: soft}
+  - {type: operated_by, source: proc-payment-initiation, target: team-payments-ops, criticality: high}
+  - {type: operated_by, source: proc-manual-payments, target: team-payments-ops, criticality: critical}
+  - {type: depends_on, source: proc-manual-payments, target: app-branch-teller}
+  - {type: depends_on, source: proc-fraud-screening, target: app-fraud-engine, criticality: critical}
+  - {type: operated_by, source: proc-fraud-screening, target: team-fraud-ops, dependency_mode: soft}
+  - {type: depends_on, source: proc-card-authorisation, target: app-card-switch, criticality: critical}
+  - {type: depends_on, source: proc-eod-batch, target: app-core-ledger, criticality: critical}
+  - {type: operated_by, source: proc-eod-batch, target: team-mainframe, criticality: critical}
+  - {type: operated_by, source: proc-eod-batch, target: person-batch-specialist, criticality: critical}
+
+  # Application dependencies
+  - {type: depends_on, source: app-mobile-api, target: app-customer-auth, criticality: critical}
+  - {type: depends_on, source: app-web-banking, target: app-customer-auth, criticality: critical}
+  - {type: depends_on, source: app-mobile-api, target: app-core-ledger, criticality: critical}
+  - {type: depends_on, source: app-web-banking, target: app-core-ledger, criticality: critical}
+  - {type: depends_on, source: app-branch-teller, target: app-core-ledger, criticality: critical}
+  - {type: depends_on, source: app-atm-controller, target: app-card-switch, criticality: critical}
+  - {type: depends_on, source: app-customer-auth, target: db-customer, criticality: critical}
+  - {type: depends_on, source: app-payments-gateway, target: app-core-ledger, criticality: critical}
+  - {type: depends_on, source: app-payments-gateway, target: app-payments-hsm, criticality: critical}
+  - {type: depends_on, source: app-payments-gateway, target: net-scheme-link, criticality: critical}
+  - {type: supplied_by, source: app-payments-gateway, target: tp-scheme-gateway, criticality: critical}
+  - {type: depends_on, source: app-fraud-engine, target: db-fraud-features, criticality: high}
+  - {type: depends_on, source: app-core-ledger, target: db-ledger, criticality: critical}
+  - {type: depends_on, source: app-card-switch, target: app-core-ledger, dependency_mode: soft, substitutability: automatic, failover_time: 0s,
+     attributes: {note: Stand-in authorisation against cached balances}}
+  - {type: supplied_by, source: app-card-switch, target: tp-card-processor, criticality: critical}
+
+  # Hosting
+  - {type: runs_on, source: app-mobile-api, target: k8s-prod-a, substitutability: automatic, failover_time: 2m}
+  - {type: runs_on, source: app-mobile-api, target: k8s-prod-b, substitutability: automatic, failover_time: 2m}
+  - {type: runs_on, source: app-web-banking, target: k8s-prod-a, substitutability: automatic, failover_time: 2m}
+  - {type: runs_on, source: app-web-banking, target: k8s-prod-b, substitutability: automatic, failover_time: 2m}
+  - {type: runs_on, source: app-customer-auth, target: k8s-prod-a, substitutability: automatic, failover_time: 2m}
+  - {type: runs_on, source: app-customer-auth, target: k8s-prod-b, substitutability: automatic, failover_time: 2m}
+  - {type: runs_on, source: app-payments-gateway, target: k8s-prod-a, substitutability: automatic, failover_time: 5m}
+  - {type: runs_on, source: app-payments-gateway, target: k8s-prod-b, substitutability: automatic, failover_time: 5m}
+  - {type: runs_on, source: app-fraud-engine, target: k8s-prod-a, criticality: high}
+  - {type: runs_on, source: db-customer, target: k8s-prod-a, substitutability: automatic, failover_time: 5m}
+  - {type: runs_on, source: db-fraud-features, target: k8s-prod-a}
+  - {type: runs_on, source: app-core-ledger, target: mainframe-primary, criticality: critical, substitutability: manual, failover_time: 6h}
+  - {type: runs_on, source: db-ledger, target: mainframe-primary, criticality: critical, substitutability: manual, failover_time: 6h}
+  - {type: runs_on, source: app-card-switch, target: mainframe-primary, criticality: critical, substitutability: manual, failover_time: 2h}
+  - {type: runs_on, source: app-atm-controller, target: mainframe-primary, criticality: high}
+  - {type: runs_on, source: app-branch-teller, target: mainframe-primary, criticality: high}
+  - {type: runs_on, source: app-payments-hsm, target: fac-dc-london, criticality: critical}
+  - {type: runs_on, source: mainframe-primary, target: fac-dc-london, criticality: critical}
+  - {type: runs_on, source: mainframe-dr, target: fac-dc-manchester, criticality: critical}
+  - {type: supplied_by, source: k8s-prod-a, target: tp-stratus-cloud, criticality: critical}
+  - {type: supplied_by, source: k8s-prod-b, target: tp-stratus-cloud, criticality: critical}
+  - {type: supplied_by, source: tp-card-processor, target: tp-stratus-cloud, criticality: high,
+     attributes: {note: Fourth-party dependency disclosed in supplier due diligence}}
+
+  # Network
+  - {type: depends_on, source: mainframe-primary, target: net-core-ldn, criticality: critical}
+  - {type: depends_on, source: app-payments-hsm, target: net-core-ldn, criticality: critical}
+  - {type: depends_on, source: k8s-prod-a, target: net-dc-interconnect, criticality: high}
+  - {type: depends_on, source: k8s-prod-b, target: net-dc-interconnect, criticality: high}
+  - {type: depends_on, source: app-mobile-api, target: net-edge-fw, criticality: critical}
+  - {type: depends_on, source: app-web-banking, target: net-edge-fw, criticality: critical}
+  - {type: runs_on, source: net-core-ldn, target: fac-dc-london}
+  - {type: supplied_by, source: net-scheme-link, target: tp-telco, criticality: critical}
+  - {type: supplied_by, source: net-dc-interconnect, target: tp-telco, criticality: high}
+
+  # People and places
+  - {type: runs_on, source: team-payments-ops, target: fac-ops-leeds, dependency_mode: soft, substitutability: manual, failover_time: 4h,
+     attributes: {note: Remote working fallback}}
+  - {type: runs_on, source: team-fraud-ops, target: fac-ops-leeds, dependency_mode: soft}
+  - {type: operated_by, source: app-core-ledger, target: team-mainframe, criticality: critical}
+  - {type: operated_by, source: k8s-prod-a, target: team-sre, dependency_mode: soft}
+  - {type: operated_by, source: k8s-prod-b, target: team-sre, dependency_mode: soft}
+
+  # Ownership (not a runtime dependency)
+  - {type: owned_by, source: svc-outbound-payments, target: role-coo}
+  - {type: owned_by, source: svc-card-payments, target: role-coo}
+  - {type: owned_by, source: app-payments-gateway, target: team-payments-ops}
+  - {type: owned_by, source: app-core-ledger, target: team-mainframe}
+
+  # Data flows
+  - {type: flows_to, source: app-mobile-api, target: app-payments-gateway, attributes: {data_asset: data-payment-instructions}}
+  - {type: flows_to, source: app-payments-gateway, target: app-fraud-engine, attributes: {data_asset: data-payment-instructions}}
+  - {type: flows_to, source: app-payments-gateway, target: tp-scheme-gateway, attributes: {data_asset: data-payment-instructions, jurisdiction: UK}}
+  - {type: flows_to, source: app-payments-gateway, target: db-ledger, attributes: {data_asset: data-payment-instructions}}
+  - {type: flows_to, source: app-card-switch, target: tp-card-processor, attributes: {data_asset: data-card-auth, jurisdiction: UK}}
+  - {type: flows_to, source: app-customer-auth, target: db-customer, attributes: {data_asset: data-customer-pii}}
+  - {type: flows_to, source: db-customer, target: db-fraud-features, attributes: {data_asset: data-customer-pii}}
+
+important_business_services:
+  - service: svc-outbound-payments
+    rationale: Customers who cannot make payments may miss rent, bills and payroll, causing harm within hours.
+    accountable_executive: role-coo
+    approved_by: Board Risk Committee
+    approved_at: 2026-03-12T00:00:00Z
+  - service: svc-card-payments
+    rationale: Card payments are most customers' main way to buy essentials.
+    accountable_executive: role-coo
+    approved_by: Board Risk Committee
+    approved_at: 2026-03-12T00:00:00Z
+  - service: svc-cash
+    rationale: Customers who rely on cash, including many vulnerable customers, have few alternatives.
+    accountable_executive: role-coo
+    approved_by: Board Risk Committee
+    approved_at: 2026-03-12T00:00:00Z
+  - service: svc-account-access
+    rationale: Customers need balances to manage their money and to spot fraud.
+    accountable_executive: role-coo
+
+impact_tolerances:
+  - {service: svc-outbound-payments, metric: max_duration, threshold: 14400,
+     rationale: Urgent payments such as house purchases and payroll fail to complete the same day beyond four hours.,
+     approved_by: Board Risk Committee, approved_at: 2026-03-12T00:00:00Z}
+  - {service: svc-outbound-payments, metric: transaction_value, threshold: 250000000,
+     rationale: Value of delayed payments at which customer detriment becomes widespread.,
+     approved_by: Board Risk Committee, approved_at: 2026-03-12T00:00:00Z}
+  - {service: svc-card-payments, metric: max_duration, threshold: 7200,
+     rationale: Customers cannot buy food or fuel; stand-in authorisation limits are exhausted after two hours.,
+     approved_by: Board Risk Committee, approved_at: 2026-03-12T00:00:00Z}
+  - {service: svc-cash, metric: max_duration, threshold: 86400,
+     rationale: Cash-reliant customers can usually wait one day or use the Post Office.,
+     approved_by: Board Risk Committee, approved_at: 2026-03-12T00:00:00Z}
+  - {service: svc-cash, metric: vulnerable_customers, threshold: 20000,
+     rationale: Number of vulnerable customers without access to cash that the branch network cannot support.,
+     approved_by: Board Risk Committee, approved_at: 2026-03-12T00:00:00Z}
+  - {service: svc-account-access, metric: max_duration, threshold: 28800,
+     rationale: Draft pending board approval.}
+
+recovery_objectives:
+  - {entity: app-payments-gateway, rto: 30m, rpo: 0s, demonstrated_rto: 22m, demonstrated_at: 2026-09-18T10:00:00Z,
+     evidence_uri: "https://evidence.haldenvale.example/dr/2026-09-payments-gateway"}
+  - {entity: app-core-ledger, rto: 6h, rpo: 15m, demonstrated_rto: 7h30m, demonstrated_at: 2026-05-09T08:00:00Z,
+     evidence_uri: "https://evidence.haldenvale.example/dr/2026-05-mainframe"}
+  - {entity: app-card-switch, rto: 2h, rpo: 0s}
+  - {entity: app-customer-auth, rto: 15m, rpo: 5m, demonstrated_rto: 9m, demonstrated_at: 2026-10-02T10:00:00Z}
+  - {entity: app-payments-hsm, rto: 24h}
+  - {entity: app-fraud-engine, rto: 1h, rpo: 5m}
+  - {entity: db-ledger, rto: 6h, rpo: 15m}
+  - {entity: tp-scheme-gateway, rto: 1h}
+  - {entity: tp-stratus-cloud, rto: 4h}

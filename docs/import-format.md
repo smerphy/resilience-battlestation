@@ -1,0 +1,87 @@
+# Import format
+
+`battlestation import` loads a declarative description of part of the graph.
+YAML carries everything. CSV carries entities and relationships only.
+
+## Semantics
+
+| Behaviour | Detail |
+|---|---|
+| Source | Each document names a source. Keys are unique within a source, and a relationship can only reference keys from its own source. |
+| Idempotent | Importing the same document twice writes nothing the second time. |
+| Change | A changed record is treated as a real-world change at import time. The earlier state keeps its history up to that moment. |
+| No retirement | Records missing from the document are left as they are. Import never ends or deletes anything. |
+| Atomic | A document is validated in full, then applied in one transaction. Any error writes nothing. |
+| Audited | Each applied import adds an audit log entry with the actor and counts. |
+| Provenance | Imported versions have source `imported` and confidence 1. |
+
+Corrections (rewriting what was true in the past) are not supported by import
+yet.
+
+## YAML
+
+```yaml
+source: my-source            # lowercase letters, digits, dot, hyphen, underscore
+
+entities:
+  - key: app-payments        # stable identifier within this source
+    kind: application        # an entity_kind code
+    name: Payments gateway
+    description: Optional text
+    attributes: {tier: 1}    # free-form
+
+relationships:               # source relies on target
+  - type: depends_on         # a relationship_type code
+    source: app-payments
+    target: db-ledger
+    dependency_mode: hard    # hard (default) | soft
+    criticality: critical    # critical | high | medium (default) | low
+    substitutability: manual # none (default) | manual | automatic
+    failover_time: 45m       # needs a substitutability other than none
+    attributes: {}
+
+important_business_services:
+  - service: svc-payments    # must be a business_service
+    rationale: Why disruption causes intolerable harm
+    accountable_executive: role-coo   # optional entity key
+    approved_by: Board Risk Committee # optional; set with approved_at
+    approved_at: 2026-03-12T00:00:00Z
+
+impact_tolerances:
+  - service: svc-payments
+    metric: max_duration     # a tolerance_metric code; threshold is in the metric's unit
+    threshold: 14400
+    rationale: Why this threshold
+    approved_by: Board Risk Committee
+    approved_at: 2026-03-12T00:00:00Z
+
+recovery_objectives:
+  - entity: app-payments
+    rto: 30m                 # required
+    rpo: 0s
+    demonstrated_rto: 22m    # set with demonstrated_at
+    demonstrated_at: 2026-09-18T10:00:00Z
+    evidence_uri: https://example.invalid/dr-test
+```
+
+Durations use Go syntax: `90s`, `45m`, `6h`, `7h30m`. Unknown fields are
+rejected.
+
+Reference codes are listed in `db/migrations/0002_seed_taxonomy.sql`.
+
+## CSV
+
+```sh
+battlestation import -source my-source \
+  -entities-csv entities.csv -relationships-csv relationships.csv
+```
+
+| File | Required columns | Optional columns |
+|---|---|---|
+| Entities | `key`, `kind`, `name` | `description` |
+| Relationships | `type`, `source`, `target` | `dependency_mode`, `criticality`, `substitutability`, `failover_time` |
+
+Any column named `attr.<name>` becomes a string attribute. Blank cells are
+omitted. Other columns are rejected.
+
+See `data/synthetic-bank/` for worked examples of both formats.

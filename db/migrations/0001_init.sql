@@ -7,9 +7,10 @@
 --   * The application sets app.tenant_id per transaction. Unset means no rows.
 --   * Entities and relationships are bitemporal: identity row plus immutable
 --     version rows carrying valid_period and recorded_period.
+--   * Files carry no transaction control. The migration runner (or
+--     psql --single-transaction) wraps each file.
 --   * A relationship reads "source relies on target".
 
-begin;
 
 create extension if not exists btree_gist;
 
@@ -456,4 +457,3 @@ begin
 end;
 $$;
 
-commit;

@@ -1,6 +1,5 @@
 -- Baseline taxonomy content. Idempotent.
 
-begin;
 
 insert into resource_pillar (code, label) values
   ('customer',         'Customers'),
@@ -50,4 +49,3 @@ insert into tolerance_metric (code, label, unit, description) values
   ('transaction_volume',    'Transaction volume delayed',  'count',     'Number of payments or transactions not processed')
 on conflict (code) do nothing;
 
-commit;
