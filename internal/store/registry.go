@@ -20,6 +20,8 @@ var (
 	ErrInvalid = errors.New("invalid")
 	// ErrConflict means the request does not fit the current state.
 	ErrConflict = errors.New("conflict")
+	// ErrForbidden means the caller may not do this, whatever the input.
+	ErrForbidden = errors.New("forbidden")
 	// ErrSelfApproval means the approver is the person who made the proposal.
 	ErrSelfApproval = errors.New("You cannot approve your own proposal. Ask another approver.")
 )

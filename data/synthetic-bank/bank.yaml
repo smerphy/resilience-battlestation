@@ -275,3 +275,34 @@ recovery_objectives:
   - {entity: db-ledger, rto: 6h, rpo: 15m}
   - {entity: tp-scheme-gateway, rto: 1h}
   - {entity: tp-stratus-cloud, rto: 4h}
+
+# Severe but plausible scenarios. Each names the entities that fail together.
+scenarios:
+  - name: Loss of the London data centre
+    category: loss_of_premises
+    description: Fire or flood makes the London data centre unusable. Recovery is to Manchester.
+    assumed_outage: 72h
+    entities: [fac-dc-london]
+  - name: Stratus Cloud regional outage
+    category: third_party_failure
+    description: The cloud provider loses the UK South region, taking both production clusters with it.
+    entities: [tp-stratus-cloud]
+  - name: Ransomware on the core banking platform
+    category: cyber_attack
+    description: Malware encrypts the core ledger and its database. Both must be rebuilt from clean backups.
+    assumed_outage: 48h
+    entities: [app-core-ledger, db-ledger]
+  - name: Payments HSM hardware failure
+    category: technology_failure
+    description: The hardware security module that signs outbound payments fails with no spare on site.
+    entities: [app-payments-hsm]
+  - name: Card processor outage
+    category: third_party_failure
+    description: Orrin Card Services is unavailable for most of a trading day.
+    assumed_outage: 6h
+    entities: [tp-card-processor]
+  - name: Loss of mainframe engineering staff
+    category: loss_of_people
+    description: Illness removes the mainframe team and its batch specialist for a week.
+    assumed_outage: 168h
+    entities: [team-mainframe, person-batch-specialist]

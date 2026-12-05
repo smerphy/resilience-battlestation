@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"sort"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -26,11 +29,12 @@ type Result struct {
 	ImportantBusinessServices Counts `json:"important_business_services"`
 	ImpactTolerances          Counts `json:"impact_tolerances"`
 	RecoveryObjectives        Counts `json:"recovery_objectives"`
+	Scenarios                 Counts `json:"scenarios"`
 }
 
 // Changed reports whether the import wrote any new fact.
 func (r Result) Changed() bool {
-	for _, c := range []Counts{r.Entities, r.Relationships, r.ImportantBusinessServices, r.ImpactTolerances, r.RecoveryObjectives} {
+	for _, c := range []Counts{r.Entities, r.Relationships, r.ImportantBusinessServices, r.ImpactTolerances, r.RecoveryObjectives, r.Scenarios} {
 		if c.Created+c.Updated > 0 {
 			return true
 		}
@@ -136,6 +140,12 @@ func (a *applier) run(doc *Document) (Result, error) {
 	for _, spec := range doc.RecoveryObjectives {
 		if err := a.applyRecovery(spec, &result.RecoveryObjectives); err != nil {
 			return result, fmt.Errorf("recovery objective %s: %w", spec.Entity, err)
+		}
+	}
+
+	for _, spec := range doc.Scenarios {
+		if err := a.applyScenario(spec, &result.Scenarios); err != nil {
+			return result, fmt.Errorf("scenario %s: %w", spec.Name, err)
 		}
 	}
 
@@ -521,6 +531,53 @@ func (a *applier) applyRecovery(spec RecoverySpec, counts *Counts) error {
 		        make_interval(secs => $5::float8), $6, $7)`,
 		a.tenantID, entityID, rto, rpo, demonstrated, spec.DemonstratedAt, evidence); err != nil {
 		return fmt.Errorf("insert recovery objective: %w", err)
+	}
+	return nil
+}
+
+// applyScenario creates the named scenario or brings it into line. A changed
+// scenario gets a new revision; tests already recorded keep the one they ran.
+func (a *applier) applyScenario(spec ScenarioSpec, counts *Counts) error {
+	ids := make([]string, len(spec.Entities))
+	for i, key := range spec.Entities {
+		ids[i] = a.refs[key].id
+	}
+	sort.Strings(ids)
+	ids = slices.Compact(ids)
+	outage := optionalSeconds(spec.AssumedOutage)
+	name, description := strings.TrimSpace(spec.Name), strings.TrimSpace(spec.Description)
+
+	var id string
+	var same bool
+	err := a.tx.QueryRow(a.ctx, `
+		select id::text,
+		       category = $2::scenario_category and description = $3
+		         and (select array_agg(e order by e) from unnest(entity_ids) e) = $4::uuid[]
+		         and assumed_outage is not distinct from make_interval(secs => $5::float8)
+		from scenario where name = $1`, name, spec.Category, description, ids, outage).Scan(&id, &same)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		if _, err := a.tx.Exec(a.ctx, `
+			insert into scenario (tenant_id, name, category, description, entity_ids, assumed_outage, created_by, updated_by)
+			values ($1, $2, $3::scenario_category, $4, $5::uuid[], make_interval(secs => $6::float8), $7, $7)`,
+			a.tenantID, name, spec.Category, description, ids, outage, a.actor); err != nil {
+			return fmt.Errorf("insert scenario: %w", err)
+		}
+		counts.Created++
+	case err != nil:
+		return fmt.Errorf("read scenario: %w", err)
+	case same:
+		counts.Unchanged++
+	default:
+		if _, err := a.tx.Exec(a.ctx, `
+			update scenario
+			set category = $2::scenario_category, description = $3, entity_ids = $4::uuid[],
+			    assumed_outage = make_interval(secs => $5::float8), revision = revision + 1,
+			    updated_at = now(), updated_by = $6
+			where id = $1`, id, spec.Category, description, ids, outage, a.actor); err != nil {
+			return fmt.Errorf("update scenario: %w", err)
+		}
+		counts.Updated++
 	}
 	return nil
 }

@@ -81,6 +81,19 @@ func (a *API) Handler() http.Handler {
 	route("POST /v1/drift/{id}/accept", auth.RoleEditor, a.handleAcceptDrift)
 	route("POST /v1/drift/{id}/dismiss", auth.RoleEditor, a.handleDismissDrift)
 
+	route("GET /v1/scenarios", auth.RoleViewer, a.handleListScenarios)
+	route("POST /v1/scenarios", auth.RoleEditor, a.handleSaveScenario)
+	route("PUT /v1/scenarios/{id}", auth.RoleEditor, a.handleSaveScenario)
+	route("POST /v1/scenarios/{id}/archive", auth.RoleEditor, a.handleArchiveScenario)
+	route("POST /v1/scenarios/{id}/simulate", auth.RoleViewer, a.handleSimulateScenario)
+	route("POST /v1/scenarios/{id}/tests", auth.RoleEditor, a.handleRecordScenarioTest)
+	route("GET /v1/scenario-tests", auth.RoleViewer, a.handleListScenarioTests)
+	route("GET /v1/scenario-tests/{id}", auth.RoleViewer, a.handleGetScenarioTest)
+	route("GET /v1/remediations", auth.RoleViewer, a.handleListRemediations)
+	route("POST /v1/remediations", auth.RoleEditor, a.handleCreateRemediation)
+	// Editors change an action; approvers accept or reopen a risk. The handler tells them apart.
+	route("PATCH /v1/remediations/{id}", auth.RoleViewer, a.handleUpdateRemediation)
+
 	route("POST /v1/designations", auth.RoleEditor, a.handleProposeDesignation)
 	route("POST /v1/tolerances", auth.RoleEditor, a.handleProposeTolerance)
 	route("POST /v1/attestations", auth.RoleEditor, a.handleAttest)
@@ -461,6 +474,8 @@ func (a *API) writeStoreError(w http.ResponseWriter, r *http.Request, op string,
 		writeError(w, http.StatusUnprocessableEntity, userMessage(err, store.ErrInvalid))
 	case errors.Is(err, store.ErrConflict):
 		writeError(w, http.StatusConflict, userMessage(err, store.ErrConflict))
+	case errors.Is(err, store.ErrForbidden):
+		writeError(w, http.StatusForbidden, userMessage(err, store.ErrForbidden))
 	case errors.Is(err, store.ErrSelfApproval):
 		writeError(w, http.StatusForbidden, err.Error())
 	default:

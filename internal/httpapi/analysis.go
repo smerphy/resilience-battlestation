@@ -61,7 +61,12 @@ func (a *API) handleSelfAssessment(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, "get tenant", err)
 		return
 	}
-	doc := report.BuildAssessment(pos, tenant.Name, actor(r), a.now().UTC())
+	evidence, err := report.LoadEvidence(r.Context(), a.store, a.tenantID, pos.ValidAt)
+	if err != nil {
+		a.internalError(w, r, "load evidence", err)
+		return
+	}
+	doc := report.BuildAssessment(pos, evidence, tenant.Name, actor(r), a.now().UTC())
 
 	var page bytes.Buffer
 	if format == "html" {

@@ -133,11 +133,50 @@ failover time. A soft dependency degrades the service and is not followed.
 Every finding carries the path from the service to its subject and the
 customer segments that use the affected services.
 
-Not yet covered: freshness limits per kind, capacity (a substitute that cannot
-carry the load), and common-mode failure of a substitute that shares a
-dependency with its primary.
+Not yet covered: freshness limits per kind and capacity (a substitute that
+cannot carry the load). Common-mode failure of a substitute is found by
+simulating a scenario, below.
+
+## Scenario testing
+
+A scenario is a named set of entities that fail together, with an optional
+assumed outage. It is stored once and versioned by a revision number.
+Simulating it is a graph computation at a point in time:
+
+1. Each failed entity is down for the scenario's assumed outage, or else its
+   demonstrated recovery time, or else its recovery objective. With none of
+   these the downtime is unknown.
+2. Failure propagates up relationships that propagate failure. A hard
+   dependency with no substitute passes the downtime on in full.
+3. Relationships of one type from one source that each have a substitute are
+   alternatives to one another. If some survive, the source is down for the
+   failover time. If all fail together, it is down until the first recovers.
+   A lone relationship with a substitute stands for an alternative that is not
+   in the map, which is assumed to survive.
+4. A soft dependency, or a service reached only through one, is degraded.
+
+| Outcome | Meaning |
+|---|---|
+| Breaches tolerance | Disruption exceeds the approved maximum tolerable duration |
+| Cannot be determined | A downtime on the path is unknown, or no tolerance is approved |
+| Within tolerance | Disrupted, for no longer than the tolerance |
+| Degraded | Reached only through soft dependencies |
+| Unaffected | Nothing the service depends on fails |
+
+Every outcome carries the path to the failed entity and notes on each
+assumption used, such as an untested recovery objective.
+
+A scenario test is an immutable record: the scenario as it stood, the point in
+time of the map, the outcome per service, who ran it and how (simulation,
+desktop exercise or live test). An exercise or live test must say what it
+found.
+
+A remediation action is raised against a vulnerability or a scenario test. It
+has an owner, a due date and a status: open, in progress, done or risk
+accepted. Accepting a risk needs a reason and an approver other than the
+person who raised the action.
 
 ## Planned, not yet in the schema
 
-Scenarios and scenario tests, findings and remediation actions, incidents and
-tolerance clocks, obligations and evidence links, report templates.
+Incidents and tolerance clocks, obligations and evidence links, report
+templates.

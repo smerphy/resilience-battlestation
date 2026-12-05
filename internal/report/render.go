@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/smerphy/resilience-battlestation/internal/analysis"
+	"github.com/smerphy/resilience-battlestation/internal/simulation"
+	"github.com/smerphy/resilience-battlestation/internal/store"
 )
 
 //go:embed self_assessment.html.tmpl
@@ -48,6 +50,46 @@ var tmpl = template.Must(template.New("self-assessment").Funcs(template.FuncMap{
 	"threshold": formatThreshold,
 	"duration":  func(seconds *float64) string { return analysis.FormatDuration(*seconds) },
 	"join":      strings.Join,
+	"humanise": func(code string) string {
+		text := strings.ReplaceAll(code, "_", " ")
+		if text == "" {
+			return text
+		}
+		return strings.ToUpper(text[:1]) + text[1:]
+	},
+	"outcome": func(o simulation.Outcome) string {
+		switch o.Status {
+		case simulation.StatusBreach:
+			return "Breaches tolerance: down for " + analysis.FormatDuration(*o.DisruptionSeconds) +
+				" against " + analysis.FormatDuration(*o.ToleranceSeconds)
+		case simulation.StatusWithinTolerance:
+			return "Within tolerance: down for " + analysis.FormatDuration(*o.DisruptionSeconds) +
+				" against " + analysis.FormatDuration(*o.ToleranceSeconds)
+		case simulation.StatusUndetermined:
+			if o.DisruptionSeconds != nil {
+				return "Down for " + analysis.FormatDuration(*o.DisruptionSeconds) + ", with no tolerance to compare against"
+			}
+			return "Down for an unknown time"
+		case simulation.StatusDegraded:
+			return "Degraded but running"
+		default:
+			return "Unaffected"
+		}
+	},
+	"cause": func(o simulation.Outcome) string {
+		names := make([]string, len(o.Path))
+		for n, step := range o.Path {
+			names[n] = step.Name
+		}
+		return strings.Join(names, " → ")
+	},
+	"actionStatus": func(a store.Remediation) string {
+		text := map[string]string{"open": "Open", "in_progress": "In progress", "done": "Done", "risk_accepted": "Risk accepted"}[a.Status]
+		if a.Overdue {
+			text += ", overdue"
+		}
+		return text
+	},
 	"gap": func(code string) string {
 		if text, ok := gapText[code]; ok {
 			return text
@@ -66,7 +108,7 @@ var tmpl = template.Must(template.New("self-assessment").Funcs(template.FuncMap{
 		}
 		return strings.ToUpper(s[:1]) + s[1:]
 	},
-	"services": func(f analysis.Finding) string {
+	"services": func(f FindingRow) string {
 		names := make([]string, len(f.Impacts))
 		for i, impact := range f.Impacts {
 			names[i] = impact.ServiceName

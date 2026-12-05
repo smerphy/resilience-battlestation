@@ -85,6 +85,33 @@ and data-flow edges are ignored. Each result has:
 
 An item that is no longer open returns `409`. See [discovery.md](discovery.md).
 
+### Scenario testing
+
+| Route | Role | Effect |
+|---|---|---|
+| `GET /v1/scenarios` | viewer | The library, each with its failed entities and last test. `include_archived=true` adds archived scenarios. |
+| `POST /v1/scenarios`, `PUT /v1/scenarios/{id}` | editor | `name`, `category`, `description`, `entity_ids` (1 to 200), optional `assumed_outage_seconds`. A change adds a revision. A duplicate name returns `409`. |
+| `POST /v1/scenarios/{id}/archive` | editor | Removes it from the library. Its tests are kept. |
+| `POST /v1/scenarios/{id}/simulate` | viewer | Runs the scenario against the map at `valid_at` and returns the outcome per service. Records nothing. |
+| `POST /v1/scenarios/{id}/tests` | editor | Runs it against the map now and stores the result. `test_type` is `simulation` (default), `desktop_exercise` or `live_test`; the last two need `notes`. Optional `evidence_uri`. Returns `201` with `id` and `worst_status`. |
+| `GET /v1/scenario-tests` | viewer | Test records performed by `valid_at`, newest first. `scenario_id` narrows to one scenario. |
+| `GET /v1/scenario-tests/{id}` | viewer | One record with its scenario snapshot and result. |
+
+Outcome statuses are `breach`, `undetermined`, `within_tolerance`, `degraded`
+and `unaffected`. The rules are in [domain-model.md](domain-model.md).
+
+### Remediation
+
+| Route | Role | Effect |
+|---|---|---|
+| `GET /v1/remediations` | viewer | Actions raised by `valid_at`, open ones first by due date. `overdue` is judged at `valid_at`; status is the present one. |
+| `POST /v1/remediations` | editor | `subject_type` (`vulnerability` or `scenario_test`), `subject_ref` (finding id or test id), `title`, `owner`, `due_date` (`YYYY-MM-DD`), optional `description` and `service_id`. For a vulnerability send its title as `subject_title`; without it the finding id is stored. For a test the scenario's name is used. |
+| `PATCH /v1/remediations/{id}` | editor or approver | Any of `status`, `status_note`, `owner`, `due_date`. Statuses are `open`, `in_progress`, `done`, `risk_accepted`. |
+
+Accepting a risk needs the approver role, a `status_note`, and a caller other
+than whoever raised the action. Reopening an accepted risk needs an approver.
+An approver without the editor role can do those two things and nothing else.
+
 ## Examples
 
 Which customers are harmed if a component fails:

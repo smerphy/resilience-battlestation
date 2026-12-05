@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { at, download, useApp, useLoad } from "../api";
+import { ActionList, PlanRemediationDialog } from "./Remediation";
 import { LoadState } from "../components";
 import { formatDuration } from "../format";
-import type { AnalysisResponse, Finding, Severity } from "../types";
+import type { AnalysisResponse, Finding, Remediation, Severity } from "../types";
 
 const severities: { code: Severity; label: string; icon: string }[] = [
   { code: "critical", label: "Critical", icon: "✕" },
@@ -34,7 +35,10 @@ function SeverityBadge(props: { severity: Severity }) {
 }
 
 export function Findings() {
-  const { session, validAt } = useApp();
+  const { session, validAt, live, can } = useApp();
+  const remediations = useLoad<{ remediations: Remediation[] }>("/v1/remediations");
+  const [planning, setPlanning] = useState<Finding | null>(null);
+  const [action, setAction] = useState("");
   const analysis = useLoad<AnalysisResponse>("/v1/analysis");
   const [severity, setSeverity] = useState("");
   const [type, setType] = useState("");
@@ -45,8 +49,11 @@ export function Findings() {
   const findings = analysis.data?.findings ?? [];
   const types = [...new Set(findings.map((f) => f.type))].sort((a, b) => label(a).localeCompare(label(b)));
   const services = [...new Set(findings.flatMap((f) => f.impacts.map((i) => i.service_name)))].sort();
+  const actionsFor = (f: Finding) =>
+    (remediations.data?.remediations ?? []).filter((a) => a.subject_type === "vulnerability" && a.subject_ref === f.id);
   const visible = findings.filter(
     (f) =>
+      (!action || (actionsFor(f).length > 0) === (action === "with")) &&
       (!severity || f.severity === severity) &&
       (!type || f.type === type) &&
       (!service || f.impacts.some((i) => i.service_name === service)),
@@ -107,6 +114,15 @@ export function Findings() {
                 <Filter label="Severity" value={severity} onChange={setSeverity} options={severities.map((s) => [s.code, s.label])} />
                 <Filter label="Type" value={type} onChange={setType} options={types.map((t) => [t, label(t)])} />
                 <Filter label="Service" value={service} onChange={setService} options={services.map((s) => [s, s])} />
+                <Filter
+                  label="Remediation"
+                  value={action}
+                  onChange={setAction}
+                  options={[
+                    ["with", "Has an action"],
+                    ["without", "No action"],
+                  ]}
+                />
                 <span className="spacer" />
                 <span className="muted">
                   {visible.length} of {findings.length} shown
@@ -114,11 +130,29 @@ export function Findings() {
               </div>
               {visible.length === 0 && <p className="muted">No vulnerabilities match these filters.</p>}
               {visible.map((f) => (
-                <FindingCard key={f.id} finding={f} />
+                <FindingCard
+                  key={f.id}
+                  finding={f}
+                  actions={actionsFor(f)}
+                  onPlan={live && can("editor") ? () => setPlanning(f) : undefined}
+                />
               ))}
             </>
           )}
         </>
+      )}
+      {planning && (
+        <PlanRemediationDialog
+          subject={{
+            type: "vulnerability",
+            ref: planning.id,
+            title: planning.title,
+            serviceId: planning.impacts.length === 1 ? planning.impacts[0]!.service_id : undefined,
+            serviceName: planning.impacts.length === 1 ? planning.impacts[0]!.service_name : undefined,
+          }}
+          onClose={() => setPlanning(null)}
+          onDone={remediations.reload}
+        />
       )}
     </>
   );
@@ -144,7 +178,7 @@ function Filter(props: { label: string; value: string; onChange: (v: string) => 
   );
 }
 
-function FindingCard(props: { finding: Finding }) {
+function FindingCard(props: { finding: Finding; actions: Remediation[]; onPlan?: () => void }) {
   const f = props.finding;
   return (
     <article className="card finding">
@@ -152,6 +186,12 @@ function FindingCard(props: { finding: Finding }) {
         <SeverityBadge severity={f.severity} />
         <h2>{f.title}</h2>
         <span className="finding-type">{label(f.type)}</span>
+        <span className="spacer" />
+        {props.onPlan && (
+          <button className="button small" onClick={props.onPlan}>
+            Plan remediation
+          </button>
+        )}
       </div>
       <p>{f.detail}</p>
       <ul className="finding-impacts">
@@ -164,6 +204,7 @@ function FindingCard(props: { finding: Finding }) {
         ))}
       </ul>
       {f.customer_segments.length > 0 && <p className="muted">Customers affected: {f.customer_segments.join(", ")}</p>}
+      <ActionList actions={props.actions} />
     </article>
   );
 }

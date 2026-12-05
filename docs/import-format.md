@@ -78,6 +78,25 @@ rejected.
 
 Reference codes are listed in `db/migrations/0002_seed_taxonomy.sql`.
 
+### Scenarios
+
+```yaml
+scenarios:
+  - name: Loss of the London data centre
+    category: loss_of_premises
+    description: Fire or flood makes the London data centre unusable.
+    assumed_outage: 72h
+    entities: [fac-dc-london]
+```
+
+A scenario is identified by its name. `category` is one of
+`technology_failure`, `third_party_failure`, `cyber_attack`,
+`loss_of_premises`, `loss_of_people`, `data_corruption` or `other`.
+`entities` are the keys of what fails together. `assumed_outage` is how long
+they stay down; without it each entity's own recovery time is used. Changing
+a scenario gives it a new revision. Tests already recorded keep the
+definition they ran.
+
 ## CSV
 
 ```sh

@@ -6,10 +6,14 @@ import { Attestations } from "./pages/Attestations";
 import { Discovery } from "./pages/Discovery";
 import { Findings } from "./pages/Findings";
 import { Registry } from "./pages/Registry";
+import { Remediation } from "./pages/Remediation";
+import { Scenarios } from "./pages/Scenarios";
 import { ServiceMap } from "./pages/ServiceMap";
 import type { Me, Taxonomy } from "./types";
 
-type Route = { page: "registry" } | { page: "map"; entityId?: string } | { page: "attestations" } | { page: "findings" } | { page: "discovery" };
+type Route = { page: "registry" } | { page: "map"; entityId?: string } | { page: "attestations" } | { page: "findings" } | { page: "discovery" }
+  | { page: "scenarios" }
+  | { page: "remediation" };
 
 function parseRoute(hash: string): Route {
   const [, page, arg] = hash.replace(/^#/, "").split("/");
@@ -17,6 +21,8 @@ function parseRoute(hash: string): Route {
   if (page === "attestations") return { page: "attestations" };
   if (page === "findings") return { page: "findings" };
   if (page === "discovery") return { page: "discovery" };
+  if (page === "scenarios") return { page: "scenarios" };
+  if (page === "remediation") return { page: "remediation" };
   return { page: "registry" };
 }
 
@@ -121,6 +127,8 @@ function Shell(props: { session: Session }) {
     { page: "map", label: "Service map", href: "#/map" },
     { page: "attestations", label: "Attestations", href: "#/attestations" },
     { page: "findings", label: "Vulnerabilities", href: "#/findings" },
+    { page: "scenarios", label: "Scenario testing", href: "#/scenarios" },
+    { page: "remediation", label: "Remediation", href: "#/remediation" },
     { page: "discovery", label: "Discovery", href: "#/discovery" },
   ];
 
@@ -159,6 +167,8 @@ function Shell(props: { session: Session }) {
         {route.page === "attestations" && <Attestations />}
         {route.page === "findings" && <Findings />}
         {route.page === "discovery" && <Discovery />}
+        {route.page === "scenarios" && <Scenarios />}
+        {route.page === "remediation" && <Remediation />}
       </main>
     </AppCtx.Provider>
   );

@@ -6,10 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/smerphy/resilience-battlestation/internal/store"
 )
 
 // Duration is a time.Duration that unmarshals from strings such as "4h" or "15m".
@@ -54,6 +57,19 @@ type Document struct {
 	ImportantBusinessServices []IBSSpec          `yaml:"important_business_services"`
 	ImpactTolerances          []ToleranceSpec    `yaml:"impact_tolerances"`
 	RecoveryObjectives        []RecoverySpec     `yaml:"recovery_objectives"`
+	Scenarios                 []ScenarioSpec     `yaml:"scenarios"`
+}
+
+// ScenarioSpec declares a scenario: entities that fail together. Scenarios
+// are identified by name.
+type ScenarioSpec struct {
+	Name        string `yaml:"name"`
+	Category    string `yaml:"category"`
+	Description string `yaml:"description"`
+	// AssumedOutage is how long the entities stay down. Without it each
+	// entity's own recovery time is used.
+	AssumedOutage *Duration `yaml:"assumed_outage"`
+	Entities      []string  `yaml:"entities"`
 }
 
 // EntitySpec declares one entity.
@@ -309,6 +325,30 @@ func (d *Document) Validate(tax Taxonomy, existingKinds map[string]string) error
 		}
 		if (r.DemonstratedRTO == nil) != (r.DemonstratedAt == nil) {
 			fail("%s: demonstrated_rto and demonstrated_at must be set together", where)
+		}
+	}
+
+	scenarios := make(map[string]struct{}, len(d.Scenarios))
+	for i, sc := range d.Scenarios {
+		where := fmt.Sprintf("scenarios[%d] (%s)", i, sc.Name)
+		if strings.TrimSpace(sc.Name) == "" {
+			fail("%s: name is required", where)
+		}
+		if _, dup := scenarios[sc.Name]; dup {
+			fail("%s: duplicate scenario name", where)
+		}
+		scenarios[sc.Name] = struct{}{}
+		if !slices.Contains(store.ScenarioCategories, sc.Category) {
+			fail("%s: unknown category %q", where, sc.Category)
+		}
+		if len(sc.Entities) == 0 {
+			fail("%s: entities must list at least one key", where)
+		}
+		for _, key := range sc.Entities {
+			knownKey(where, "entities", key)
+		}
+		if sc.AssumedOutage != nil && sc.AssumedOutage.Seconds() <= 0 {
+			fail("%s: assumed_outage must be longer than zero", where)
 		}
 	}
 

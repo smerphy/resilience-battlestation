@@ -4,6 +4,7 @@ package report
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/smerphy/resilience-battlestation/internal/analysis"
 	"github.com/smerphy/resilience-battlestation/internal/graph"
+	"github.com/smerphy/resilience-battlestation/internal/simulation"
 	"github.com/smerphy/resilience-battlestation/internal/store"
 )
 
@@ -21,7 +23,10 @@ type Position struct {
 	ValidAt    time.Time
 	Projection *graph.Projection
 	Registry   []store.RegistryEntry
-	Analysis   analysis.Result
+	// Input is what the analysis ran on: the designated services with their
+	// tolerances, and recovery objectives.
+	Input    analysis.Input
+	Analysis analysis.Result
 }
 
 // LoadPosition reads the graph and registry at validAt and runs the analysis
@@ -59,8 +64,57 @@ func LoadPosition(ctx context.Context, st *store.Store, tenantID uuid.UUID, vali
 		}
 		in.Services = append(in.Services, svc)
 	}
+	pos.Input = in
 	pos.Analysis = analysis.Run(in)
 	return pos, nil
+}
+
+// Evidence is the record of testing and remediation at one moment.
+type Evidence struct {
+	Scenarios    []store.Scenario
+	Tests        []store.ScenarioTest
+	Remediations []store.Remediation
+}
+
+// LoadEvidence reads the scenario library, the tests performed by validAt
+// and the remediation actions raised by then.
+func LoadEvidence(ctx context.Context, st *store.Store, tenantID uuid.UUID, validAt time.Time) (Evidence, error) {
+	var ev Evidence
+	var err error
+	if ev.Scenarios, err = st.ListScenarios(ctx, tenantID, false); err != nil {
+		return ev, err
+	}
+	if ev.Tests, err = st.ListScenarioTests(ctx, tenantID, "", validAt); err != nil {
+		return ev, err
+	}
+	ev.Remediations, err = st.ListRemediations(ctx, tenantID, validAt)
+	return ev, err
+}
+
+// ScenarioSection reports the latest test of one scenario.
+type ScenarioSection struct {
+	Name     string   `json:"name"`
+	Category string   `json:"category"`
+	Failed   []string `json:"failed"`
+	Tested   bool     `json:"tested"`
+	// The fields below describe the latest test, when there is one.
+	TestID      string     `json:"test_id,omitempty"`
+	TestType    string     `json:"test_type,omitempty"`
+	PerformedAt *time.Time `json:"performed_at,omitempty"`
+	PerformedBy string     `json:"performed_by,omitempty"`
+	Notes       string     `json:"notes,omitempty"`
+	WorstStatus string     `json:"worst_status,omitempty"`
+	// Outcomes lists the services the scenario disrupts or degrades.
+	Outcomes   []simulation.Outcome `json:"outcomes"`
+	Unaffected int                  `json:"unaffected"`
+	// Actions are the remediation actions raised from the test.
+	Actions []store.Remediation `json:"actions"`
+}
+
+// FindingRow is a vulnerability with the actions raised against it.
+type FindingRow struct {
+	analysis.Finding
+	Actions []store.Remediation `json:"actions"`
 }
 
 // Assessment is the content of the self-assessment document.
@@ -76,8 +130,15 @@ type Assessment struct {
 	// OpenProposals counts designations and tolerances awaiting approval.
 	OpenProposals int `json:"open_proposals"`
 
-	Findings   []analysis.Finding `json:"findings"`
-	BySeverity map[string]int     `json:"findings_by_severity"`
+	Findings   []FindingRow   `json:"findings"`
+	BySeverity map[string]int `json:"findings_by_severity"`
+
+	Scenarios []ScenarioSection `json:"scenarios"`
+	// OpenActions and OverdueActions count remediation actions not yet closed.
+	OpenActions    int `json:"open_actions"`
+	OverdueActions int `json:"overdue_actions"`
+	// WithoutAction counts vulnerabilities with no action and no accepted risk.
+	WithoutAction int `json:"vulnerabilities_without_action"`
 }
 
 // ServiceSection covers one important business service.
@@ -111,11 +172,70 @@ var pillarOrder = []struct{ code, label string }{
 }
 
 // BuildAssessment turns a position into the document content.
-func BuildAssessment(pos Position, firm, generatedBy string, generatedAt time.Time) Assessment {
+func BuildAssessment(pos Position, ev Evidence, firm, generatedBy string, generatedAt time.Time) Assessment {
 	a := Assessment{
 		Firm: firm, ValidAt: pos.ValidAt, GeneratedAt: generatedAt, GeneratedBy: generatedBy,
 		Services: []ServiceSection{}, NotDesignated: []string{},
-		Findings: pos.Analysis.Findings, BySeverity: pos.Analysis.BySeverity,
+		Findings: []FindingRow{}, BySeverity: pos.Analysis.BySeverity, Scenarios: []ScenarioSection{},
+	}
+
+	actions := map[string][]store.Remediation{}
+	for _, action := range ev.Remediations {
+		key := action.SubjectType + " " + action.SubjectRef
+		actions[key] = append(actions[key], action)
+		if action.ClosedAt == nil {
+			a.OpenActions++
+			if action.Overdue {
+				a.OverdueActions++
+			}
+		}
+	}
+	for _, f := range pos.Analysis.Findings {
+		row := FindingRow{Finding: f, Actions: actions[store.SubjectVulnerability+" "+f.ID]}
+		if len(row.Actions) == 0 {
+			a.WithoutAction++
+		}
+		a.Findings = append(a.Findings, row)
+	}
+
+	// Tests arrive newest first, so the first seen for a scenario is its latest.
+	latest := map[string]store.ScenarioTest{}
+	for _, test := range ev.Tests {
+		if _, seen := latest[test.ScenarioID]; !seen {
+			latest[test.ScenarioID] = test
+		}
+	}
+	for _, sc := range ev.Scenarios {
+		section := ScenarioSection{Name: sc.Name, Category: sc.Category, Failed: []string{}, Outcomes: []simulation.Outcome{}}
+		for _, id := range sc.EntityIDs {
+			if e, ok := pos.Projection.Entity(id); ok {
+				section.Failed = append(section.Failed, e.Name)
+			}
+		}
+		if test, ok := latest[sc.ID]; ok {
+			performedAt := test.PerformedAt
+			section.Tested, section.TestID, section.TestType = true, test.ID, test.TestType
+			section.PerformedAt, section.PerformedBy = &performedAt, test.PerformedBy
+			section.Notes, section.WorstStatus = test.Notes, test.WorstStatus
+			section.Actions = actions[store.SubjectScenarioTest+" "+test.ID]
+			var result simulation.Result
+			// A record that cannot be read is reported as having no outcomes
+			// rather than failing the whole document.
+			if err := json.Unmarshal(test.Result, &result); err == nil {
+				section.Failed = section.Failed[:0]
+				for _, failed := range result.Failed {
+					section.Failed = append(section.Failed, failed.Name)
+				}
+				for _, o := range result.Outcomes {
+					if o.Status == simulation.StatusUnaffected {
+						section.Unaffected++
+					} else {
+						section.Outcomes = append(section.Outcomes, o)
+					}
+				}
+			}
+		}
+		a.Scenarios = append(a.Scenarios, section)
 	}
 
 	for _, entry := range pos.Registry {

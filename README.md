@@ -5,13 +5,15 @@ It maps customers and important business services down to the people,
 processes, technology, facilities, information and third parties that deliver
 them, and generates regulatory evidence from that map.
 
-Status: phase 3 of the [roadmap](docs/roadmap.md). The graph loads from YAML or
+Status: phase 4 of the [roadmap](docs/roadmap.md). The graph loads from YAML or
 CSV and can be queried at any point in time. A web UI covers the service
 registry (designations and impact tolerances with four-eyes approval), service
 maps and data flows, attestation, and vulnerabilities found by analysing the
 maps. A self-assessment draft can be exported as a printable document.
 Connectors for Backstage and AWS Config compare source systems with the map
 and raise the differences for review.
+A scenario library can be simulated against the map, each test is kept as an
+immutable record, and remediation actions track what tests and analysis find.
 
 ## Documents
 
@@ -36,6 +38,7 @@ and raise the differences for review.
 | `internal/store` | Connection pool, tenant-scoped transactions, migration runner, read queries |
 | `internal/graph` | In-memory point-in-time projection and traversals |
 | `internal/analysis` | Vulnerability rules run over the projection |
+| `internal/simulation` | Scenario simulation over the projection |
 | `internal/report` | Self-assessment content and its printable HTML |
 | `internal/discovery` | Connectors, reconciliation and drift |
 | `internal/importer` | YAML and CSV loading, validation, idempotent apply |

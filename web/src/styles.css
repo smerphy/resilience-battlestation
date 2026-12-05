@@ -143,6 +143,8 @@ a {
   display: flex;
   gap: 4px;
   height: 100%;
+  min-width: 0;
+  overflow-x: auto;
 }
 .topbar nav a {
   display: flex;
@@ -162,7 +164,7 @@ a {
   display: flex;
   align-items: center;
   gap: 14px;
-  min-width: 0;
+  flex: none;
 }
 .who {
   color: var(--text-secondary);
@@ -170,6 +172,7 @@ a {
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 220px;
+  min-width: 4ch;
 }
 .time-control {
   display: flex;
@@ -773,4 +776,73 @@ textarea {
 }
 .choices .check {
   align-items: flex-start;
+}
+
+/* Scenario testing and remediation */
+.badge.outcome-within_tolerance,
+.badge.remediation-done {
+  background: var(--status-good-bg);
+}
+.badge.outcome-undetermined,
+.badge.outcome-degraded,
+.badge.remediation-in_progress {
+  background: var(--status-warning-bg);
+}
+.badge.outcome-breach,
+.badge.remediation-overdue {
+  background: var(--status-critical-bg);
+}
+.badge + .badge {
+  margin-left: 6px;
+}
+.scenario-view {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  overflow-x: auto;
+}
+.scenario-view-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.table.outcomes td {
+  vertical-align: top;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.action-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.picker input[type="search"] {
+  width: 100%;
+}
+.picker-list {
+  max-height: 220px;
+  overflow-y: auto;
+  margin-top: 8px;
+  display: grid;
+  gap: 2px;
+}
+.picked {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.chip {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--status-neutral-bg);
+  color: inherit;
+  cursor: pointer;
 }

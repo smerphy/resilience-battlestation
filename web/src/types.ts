@@ -212,3 +212,93 @@ export interface DriftItem {
   note?: string;
   affected_services: string[];
 }
+
+export type OutcomeStatus = "breach" | "undetermined" | "within_tolerance" | "degraded" | "unaffected";
+
+export interface PathStep {
+  id: string;
+  name: string;
+  kind: string;
+}
+
+export interface SimulationOutcome {
+  service_id: string;
+  service_name: string;
+  status: OutcomeStatus;
+  disruption_seconds?: number;
+  tolerance_seconds?: number;
+  path: PathStep[];
+  customer_segments: string[];
+  notes: string[];
+}
+
+export interface SimulationResult {
+  failed: PathStep[];
+  outcomes: SimulationOutcome[];
+  by_status: Partial<Record<OutcomeStatus, number>>;
+  entities_down: number;
+}
+
+export type TestType = "simulation" | "desktop_exercise" | "live_test";
+
+export interface ScenarioTestSummary {
+  id: string;
+  scenario_id: string;
+  scenario_name: string;
+  scenario_revision: number;
+  test_type: TestType;
+  valid_at: string;
+  performed_at: string;
+  performed_by: string;
+  worst_status: OutcomeStatus;
+}
+
+export interface ScenarioTest extends ScenarioTestSummary {
+  notes: string;
+  evidence_uri?: string;
+  result: SimulationResult;
+}
+
+export interface Scenario {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  entity_ids: string[];
+  assumed_outage_seconds?: number;
+  revision: number;
+  updated_at: string;
+  updated_by: string;
+  archived_at?: string;
+  last_test: ScenarioTestSummary | null;
+  entities: PathStep[];
+  missing_entities: number;
+}
+
+export interface SimulationResponse {
+  valid_at: string;
+  result: SimulationResult;
+}
+
+export type RemediationStatus = "open" | "in_progress" | "done" | "risk_accepted";
+
+export interface Remediation {
+  id: string;
+  subject_type: "vulnerability" | "scenario_test";
+  subject_ref: string;
+  subject_title: string;
+  service_id?: string;
+  service_name?: string;
+  title: string;
+  description: string;
+  owner: string;
+  due_date: string;
+  status: RemediationStatus;
+  status_note: string;
+  overdue: boolean;
+  created_at: string;
+  created_by: string;
+  updated_at: string;
+  updated_by: string;
+  closed_at?: string;
+}

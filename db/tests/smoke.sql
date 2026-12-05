@@ -200,6 +200,30 @@ select pg_temp.expect_error($s$
     ('00000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-000000000001', 'smoke')
 $s$, '23505', 'second concurrent run of one connector rejected');
 
+-- Scenario testing: test records are immutable, remediation closes consistently.
+insert into scenario (tenant_id, id, name, category, entity_ids, created_by, updated_by) values
+  ('00000000-0000-0000-0000-00000000000a', '50000000-0000-0000-0000-000000000001', 'Smoke scenario',
+   'technology_failure', array['10000000-0000-0000-0000-000000000002']::uuid[], 'smoke', 'smoke');
+insert into scenario_test (tenant_id, id, scenario_id, scenario_revision, scenario, test_type, valid_at, performed_by, result, worst_status) values
+  ('00000000-0000-0000-0000-00000000000a', '50000000-0000-0000-0000-000000000002', '50000000-0000-0000-0000-000000000001',
+   1, '{}', 'simulation', now(), 'smoke', '{}', 'breach');
+select pg_temp.expect_error($s$
+  update scenario_test set worst_status = 'unaffected'
+$s$, '23001', 'scenario test record cannot be changed');
+select pg_temp.expect_error($s$
+  insert into scenario (tenant_id, name, category, entity_ids, created_by, updated_by) values
+    ('00000000-0000-0000-0000-00000000000a', 'Empty scenario', 'other', '{}', 'smoke', 'smoke')
+$s$, '23514', 'scenario with nothing failing rejected');
+insert into remediation_action (tenant_id, id, subject_type, subject_ref, subject_title, title, owner, due_date, created_by, updated_by) values
+  ('00000000-0000-0000-0000-00000000000a', '50000000-0000-0000-0000-000000000003', 'scenario_test',
+   '50000000-0000-0000-0000-000000000002', 'Smoke scenario', 'Fix it', 'Someone', current_date, 'smoke', 'smoke');
+select pg_temp.expect_error($s$
+  update remediation_action set status = 'risk_accepted', closed_at = now()
+$s$, '23514', 'risk accepted without a reason rejected');
+select pg_temp.expect_error($s$
+  update remediation_action set status = 'done'
+$s$, '23514', 'closed action without a closing time rejected');
+
 -- 6. Tenant isolation.
 set local app.tenant_id = '00000000-0000-0000-0000-00000000000b';
 
@@ -208,6 +232,8 @@ select pg_temp.expect((select count(*) from entity_current) = 0, 'tenant B sees 
 select pg_temp.expect((select count(*) from audit_log) = 0, 'tenant B sees none of tenant A''s audit log');
 select pg_temp.expect((select count(*) from drift_item) + (select count(*) from connector_run) = 0,
   'tenant B sees none of tenant A''s drift or runs');
+select pg_temp.expect((select count(*) from scenario) + (select count(*) from scenario_test) + (select count(*) from remediation_action) = 0,
+  'tenant B sees none of tenant A''s scenarios, tests or actions');
 
 select pg_temp.expect_error($s$
   insert into entity (tenant_id, kind) values ('00000000-0000-0000-0000-00000000000a', 'application')
