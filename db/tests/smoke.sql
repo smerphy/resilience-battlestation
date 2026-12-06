@@ -245,6 +245,27 @@ select pg_temp.expect_error($s$
     ('00000000-0000-0000-0000-00000000000a', '60000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'degraded', now(), 'smoke')
 $s$, '23505', 'second open impact on one service rejected');
 
+-- 5b. The third-party register.
+insert into entity (tenant_id, id, kind) values
+  ('00000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-0000000000f1', 'third_party');
+insert into firm_profile (tenant_id, legal_name, updated_by) values ('00000000-0000-0000-0000-00000000000a', 'Bank A plc', 'smoke');
+insert into third_party_arrangement (tenant_id, reference, provider_entity_id, title, start_date, owner, created_by, updated_by) values
+  ('00000000-0000-0000-0000-00000000000a', 'REF-1', '10000000-0000-0000-0000-0000000000f1', 'Hosting', '2024-01-01', 'smoke', 'smoke', 'smoke');
+
+select pg_temp.expect_error($s$
+  insert into third_party_arrangement (tenant_id, reference, provider_entity_id, title, start_date, owner, created_by, updated_by) values
+    ('00000000-0000-0000-0000-00000000000a', 'REF-1', '10000000-0000-0000-0000-0000000000f1', 'Again', '2024-01-01', 'smoke', 'smoke', 'smoke')
+$s$, '23505', 'duplicate arrangement reference rejected');
+select pg_temp.expect_error($s$
+  update third_party_arrangement set material = true where reference = 'REF-1'
+$s$, '23514', 'material arrangement without a rationale rejected');
+select pg_temp.expect_error($s$
+  update third_party_arrangement set audit_outcome = 'satisfactory' where reference = 'REF-1'
+$s$, '23514', 'audit outcome without an audit date rejected');
+select pg_temp.expect_error($s$
+  update firm_profile set lei = 'NOT-AN-LEI'
+$s$, '23514', 'malformed LEI rejected');
+
 -- 6. Tenant isolation.
 set local app.tenant_id = '00000000-0000-0000-0000-00000000000b';
 
@@ -257,6 +278,9 @@ select pg_temp.expect((select count(*) from scenario) + (select count(*) from sc
   'tenant B sees none of tenant A''s scenarios, tests or actions');
 select pg_temp.expect((select count(*) from incident) + (select count(*) from incident_event) + (select count(*) from incident_service_impact) = 0,
   'tenant B sees none of tenant A''s incidents');
+
+select pg_temp.expect((select count(*) from third_party_arrangement) + (select count(*) from firm_profile) = 0,
+  'tenant B sees none of tenant A''s arrangements or firm profile');
 
 select pg_temp.expect_error($s$
   insert into entity (tenant_id, kind) values ('00000000-0000-0000-0000-00000000000a', 'application')

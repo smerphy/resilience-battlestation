@@ -97,6 +97,7 @@ func (a *API) Handler() http.Handler {
 	route("PATCH /v1/remediations/{id}", auth.RoleViewer, a.handleUpdateRemediation)
 
 	a.incidentRoutes(route)
+	a.thirdPartyRoutes(route)
 
 	route("POST /v1/designations", auth.RoleEditor, a.handleProposeDesignation)
 	route("POST /v1/tolerances", auth.RoleEditor, a.handleProposeTolerance)

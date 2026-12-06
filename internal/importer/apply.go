@@ -30,11 +30,13 @@ type Result struct {
 	ImpactTolerances          Counts `json:"impact_tolerances"`
 	RecoveryObjectives        Counts `json:"recovery_objectives"`
 	Scenarios                 Counts `json:"scenarios"`
+	Arrangements              Counts `json:"arrangements"`
+	FirmProfile               Counts `json:"firm_profile"`
 }
 
 // Changed reports whether the import wrote any new fact.
 func (r Result) Changed() bool {
-	for _, c := range []Counts{r.Entities, r.Relationships, r.ImportantBusinessServices, r.ImpactTolerances, r.RecoveryObjectives, r.Scenarios} {
+	for _, c := range []Counts{r.Entities, r.Relationships, r.ImportantBusinessServices, r.ImpactTolerances, r.RecoveryObjectives, r.Scenarios, r.Arrangements, r.FirmProfile} {
 		if c.Created+c.Updated > 0 {
 			return true
 		}
@@ -146,6 +148,33 @@ func (a *applier) run(doc *Document) (Result, error) {
 	for _, spec := range doc.Scenarios {
 		if err := a.applyScenario(spec, &result.Scenarios); err != nil {
 			return result, fmt.Errorf("scenario %s: %w", spec.Name, err)
+		}
+	}
+
+	tenantID, err := uuid.Parse(a.tenantID)
+	if err != nil {
+		return result, err
+	}
+	if profile, _ := doc.FirmProfile(); profile != nil {
+		if err := a.applyFirmProfile(tenantID, *profile, &result.FirmProfile); err != nil {
+			return result, fmt.Errorf("firm: %w", err)
+		}
+	}
+	for _, spec := range doc.Arrangements {
+		detail, err := spec.ArrangementDetail()
+		if err != nil {
+			return result, fmt.Errorf("arrangement %s: %w", spec.Reference, err)
+		}
+		created, updated, err := store.UpsertArrangementTx(a.ctx, a.tx, tenantID, a.actor, strings.TrimSpace(spec.Reference), a.refs[spec.Provider].id, detail)
+		switch {
+		case err != nil:
+			return result, fmt.Errorf("arrangement %s: %w", spec.Reference, err)
+		case created:
+			result.Arrangements.Created++
+		case updated:
+			result.Arrangements.Updated++
+		default:
+			result.Arrangements.Unchanged++
 		}
 	}
 
@@ -616,4 +645,39 @@ func optionalSeconds(d *Duration) *float64 {
 	}
 	secs := d.Seconds()
 	return &secs
+}
+
+// applyFirmProfile sets the firm's profile when it differs from the one held.
+func (a *applier) applyFirmProfile(tenantID uuid.UUID, p store.FirmProfile, counts *Counts) error {
+	var held []byte
+	err := a.tx.QueryRow(a.ctx, `
+		select jsonb_build_object('legal_name', legal_name, 'lei', lei, 'country', country, 'entity_type', entity_type,
+		         'competent_authority', competent_authority, 'reporting_currency', reporting_currency,
+		         'total_assets', total_assets::float8, 'frn', frn, 'group_frn', group_frn)
+		from firm_profile`).Scan(&held)
+	exists := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("read firm profile: %w", err)
+	}
+	if exists {
+		var current store.FirmProfile
+		if err := json.Unmarshal(held, &current); err != nil {
+			return err
+		}
+		wanted, _ := json.Marshal(p)
+		have, _ := json.Marshal(current)
+		if string(wanted) == string(have) {
+			counts.Unchanged++
+			return nil
+		}
+	}
+	if err := store.SaveFirmProfileTx(a.ctx, a.tx, tenantID, a.actor, p); err != nil {
+		return err
+	}
+	if exists {
+		counts.Updated++
+	} else {
+		counts.Created++
+	}
+	return nil
 }

@@ -3,6 +3,8 @@
 package importer
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -58,6 +60,60 @@ type Document struct {
 	ImpactTolerances          []ToleranceSpec    `yaml:"impact_tolerances"`
 	RecoveryObjectives        []RecoverySpec     `yaml:"recovery_objectives"`
 	Scenarios                 []ScenarioSpec     `yaml:"scenarios"`
+	// Firm is how the firm identifies itself in regulatory returns.
+	Firm map[string]any `yaml:"firm"`
+	// Arrangements are contracts with third-party providers.
+	Arrangements []ArrangementSpec `yaml:"arrangements"`
+}
+
+// ArrangementSpec declares one contract with a third-party provider. It is
+// identified by its reference. The remaining fields are those of the
+// arrangement in the API, by the same names.
+type ArrangementSpec struct {
+	Reference string         `yaml:"reference"`
+	Provider  string         `yaml:"provider"`
+	Detail    map[string]any `yaml:",inline"`
+}
+
+// decodeFields turns a YAML mapping into a struct by its JSON field names,
+// refusing fields the struct does not have. Dates become YYYY-MM-DD.
+func decodeFields(fields map[string]any, dst any) error {
+	plain := make(map[string]any, len(fields))
+	for k, v := range fields {
+		if t, ok := v.(time.Time); ok {
+			v = t.Format("2006-01-02")
+		}
+		plain[k] = v
+	}
+	raw, err := json.Marshal(plain)
+	if err != nil {
+		return err
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return errors.New(strings.TrimPrefix(err.Error(), "json: "))
+	}
+	return nil
+}
+
+// FirmProfile returns the firm section, or nil when the document has none.
+func (d *Document) FirmProfile() (*store.FirmProfile, error) {
+	if len(d.Firm) == 0 {
+		return nil, nil
+	}
+	var p store.FirmProfile
+	if err := decodeFields(d.Firm, &p); err != nil {
+		return nil, fmt.Errorf("firm: %w", err)
+	}
+	return &p, nil
+}
+
+// ArrangementDetail returns the fields of the arrangement.
+func (s ArrangementSpec) ArrangementDetail() (store.ArrangementDetail, error) {
+	var detail store.ArrangementDetail
+	err := decodeFields(s.Detail, &detail)
+	return detail, err
 }
 
 // ScenarioSpec declares a scenario: entities that fail together. Scenarios
@@ -349,6 +405,24 @@ func (d *Document) Validate(tax Taxonomy, existingKinds map[string]string) error
 		}
 		if sc.AssumedOutage != nil && sc.AssumedOutage.Seconds() <= 0 {
 			fail("%s: assumed_outage must be longer than zero", where)
+		}
+	}
+
+	if _, err := d.FirmProfile(); err != nil {
+		fail("%v", err)
+	}
+	references := make(map[string]struct{}, len(d.Arrangements))
+	for i, a := range d.Arrangements {
+		where := fmt.Sprintf("arrangements[%d] (%s)", i, a.Reference)
+		if _, dup := references[a.Reference]; dup {
+			fail("%s: duplicate reference", where)
+		}
+		references[a.Reference] = struct{}{}
+		if knownKey(where, "provider", a.Provider) && kinds[a.Provider] != "third_party" {
+			fail("%s: provider %q is a %s, not a third_party", where, a.Provider, kinds[a.Provider])
+		}
+		if _, err := a.ArrangementDetail(); err != nil {
+			fail("%s: %v", where, err)
 		}
 	}
 

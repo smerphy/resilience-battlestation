@@ -7,6 +7,11 @@
 #   - key-person risk: one mainframe batch specialist
 #   - concentration: most services reach the same cloud provider and region
 #   - fourth party: the card processor relies on the same cloud provider
+#   - supplier register: a payments gateway that cannot be substituted and has
+#     no exit plan, a provider with no arrangement on the register, and an
+#     arrangement that supports important services but is not marked material
+#
+# Identifiers such as LEIs and the FRN are made up and begin SYNTH or 999.
 
 source: synthetic-bank
 
@@ -91,11 +96,11 @@ entities:
   - {key: data-card-auth, kind: data_asset, name: Card authorisation messages, attributes: {classification: restricted}}
 
   # Third parties
-  - {key: tp-stratus-cloud, kind: third_party, name: Stratus Cloud, attributes: {service: Public cloud hosting, designated_ctp: true}}
-  - {key: tp-scheme-gateway, kind: third_party, name: Kestrel Scheme Connect, attributes: {service: Faster Payments gateway}}
-  - {key: tp-card-processor, kind: third_party, name: Orrin Card Services, attributes: {service: Card processing}}
-  - {key: tp-telco, kind: third_party, name: Brightline Networks, attributes: {service: WAN and private links}}
-  - {key: tp-atm-operator, kind: third_party, name: Castlegate ATM Services, attributes: {service: ATM maintenance and cash replenishment}}
+  - {key: tp-stratus-cloud, kind: third_party, name: Stratus Cloud, attributes: {service: Public cloud hosting, designated_ctp: true, lei: SYNTHSTRATUS00000000, country: IE, ultimate_parent: Stratus Group Inc, ultimate_parent_lei: SYNTHSTRATUSGRP00000}}
+  - {key: tp-scheme-gateway, kind: third_party, name: Kestrel Scheme Connect, attributes: {service: Faster Payments gateway, lei: SYNTHKESTREL00000000, country: GB}}
+  - {key: tp-card-processor, kind: third_party, name: Orrin Card Services, attributes: {service: Card processing, lei: SYNTHORRIN0000000000, country: GB}}
+  - {key: tp-telco, kind: third_party, name: Brightline Networks, attributes: {service: WAN and private links, country: GB, registration_number: SYNTH-04417702}}
+  - {key: tp-atm-operator, kind: third_party, name: Castlegate ATM Services, attributes: {service: ATM maintenance and cash replenishment, lei: SYNTHCASTLEGATE00000, country: GB}}
 
 relationships:
   # Customers to services
@@ -306,3 +311,183 @@ scenarios:
     description: Illness removes the mainframe team and its batch specialist for a week.
     assumed_outage: 168h
     entities: [team-mainframe, person-batch-specialist]
+
+# How the firm identifies itself in regulatory returns.
+firm:
+  legal_name: Halden Vale Bank plc
+  lei: SYNTHHALDENVALE00000
+  frn: "999001"
+  country: GB
+  entity_type: Credit institution
+  competent_authority: Prudential Regulation Authority
+  reporting_currency: GBP
+  total_assets: 18400000000
+
+# The register of arrangements with third-party providers. Castlegate ATM
+# Services is left off on purpose.
+arrangements:
+  - reference: CLD-2023-001
+    provider: tp-stratus-cloud
+    title: Public cloud hosting for production workloads
+    description: Compute, storage and managed Kubernetes in the UK South region, with a second region for recovery.
+    outsourcing: true
+    ict_service: true
+    ict_service_type: S17
+    service_type: IaaS (Infrastructure)
+    cloud_deployment: public
+    function_category: "CF: Enterprise: Most functions or IBSs within the organisation"
+    core_to_service: true
+    material: true
+    materiality_rationale: Both production clusters run on it, so every digital service depends on it.
+    materiality_reasons: ["Firms' safety and soundness", "Potential to cause intolerable levels of harm to the firm’s clients"]
+    last_assessed: 2026-09-15
+    start_date: 2023-04-01
+    service_start_date: 2023-07-01
+    end_date: 2028-03-31
+    next_review: 2027-03-31
+    notice_days_firm: 180
+    notice_days_provider: 365
+    governing_law_country: GB
+    service_countries: [GB, IE]
+    stores_data: true
+    data_countries: [GB, IE]
+    data_sensitivity: high
+    reliance: full
+    substitutability: highly_complex
+    substitutability_note: Moving the clusters to another provider is a programme of more than a year.
+    alternative_providers: "yes"
+    alternative_provider_names: Two other hyperscale providers have been assessed.
+    reintegration: highly_complex
+    discontinuation_impact: high
+    exit_plan: documented
+    last_audit: 2026-05-20
+    audit_outcome: satisfactory
+    risk_assessment_date: 2026-09-15
+    risk_assessment_outcome: satisfactory
+    financial_dd_date: 2026-02-10
+    financial_dd_outcome: satisfactory
+    cyber_dd_date: 2026-06-30
+    cyber_dd_outcome: satisfactory
+    compliant: true
+    compliance_note: Annual review against the outsourcing policy, with the provider's assurance reports.
+    smf_signed_off: true
+    governance_approved: 2023-03-14
+    annual_cost: 9200000
+    owner: Head of Cloud Platform
+
+  - reference: PAY-2022-014
+    provider: tp-scheme-gateway
+    title: Faster Payments gateway
+    description: Connection to the Faster Payments scheme and message translation.
+    outsourcing: false
+    ict_service: true
+    ict_service_type: S07
+    service_type: Access to external providers (e.g., stock exchanges)
+    function_category: "BF: Payments: Payment services"
+    core_to_service: true
+    material: true
+    materiality_rationale: Outbound payments cannot be made without it.
+    materiality_reasons: ["Potential to cause intolerable levels of harm to the firm’s clients"]
+    last_assessed: 2026-03-02
+    start_date: 2022-11-01
+    notice_days_firm: 90
+    notice_days_provider: 180
+    governing_law_country: GB
+    service_countries: [GB]
+    stores_data: true
+    data_countries: [GB]
+    data_sensitivity: high
+    reliance: full
+    substitutability: not_substitutable
+    substitutability_note: The firm has one sponsored route to the scheme.
+    alternative_providers: "no"
+    reintegration: impossible
+    discontinuation_impact: high
+    exit_plan: none
+    last_audit: 2025-11-12
+    audit_outcome: satisfactory
+    risk_assessment_date: 2026-03-02
+    risk_assessment_outcome: non_satisfactory
+    risk_assessment_note: No exit route. Raised with the payments steering group.
+    financial_dd_date: 2025-10-01
+    financial_dd_outcome: satisfactory
+    cyber_dd_date: 2025-10-20
+    cyber_dd_outcome: satisfactory
+    compliant: false
+    compliance_note: No exit plan. A second route to the scheme is being scoped for 2027.
+    smf_signed_off: true
+    governance_approved: 2022-10-18
+    annual_cost: 1450000
+    owner: Head of Payments Operations
+
+  - reference: CRD-2021-007
+    provider: tp-card-processor
+    title: Card authorisation and processing
+    description: Authorisation, clearing and settlement of debit card transactions.
+    outsourcing: true
+    ict_service: true
+    ict_service_type: S19
+    service_type: Processing
+    cloud_deployment: private
+    function_category: "BF: Payments: Merchant card services"
+    core_to_service: true
+    material: true
+    materiality_rationale: Card payments stop without it.
+    materiality_reasons: ["Potential to cause intolerable levels of harm to the firm’s clients", "Service involves an entire 'regulated activity'"]
+    last_assessed: 2026-04-22
+    start_date: 2021-06-01
+    end_date: 2029-05-31
+    next_review: 2026-06-30
+    notice_days_firm: 180
+    notice_days_provider: 365
+    governing_law_country: GB
+    service_countries: [GB]
+    stores_data: true
+    data_countries: [GB]
+    data_sensitivity: high
+    reliance: full
+    substitutability: highly_complex
+    alternative_providers: "yes"
+    alternative_provider_names: One other UK processor was shortlisted at tender.
+    reintegration: difficult
+    discontinuation_impact: high
+    exit_plan: tested
+    exit_plan_tested_on: 2025-09-18
+    last_audit: 2026-01-27
+    audit_outcome: satisfactory
+    risk_assessment_date: 2026-04-22
+    risk_assessment_outcome: satisfactory
+    financial_dd_date: 2026-01-15
+    financial_dd_outcome: satisfactory
+    cyber_dd_date: 2026-02-03
+    cyber_dd_outcome: satisfactory
+    compliant: true
+    compliance_note: Reviewed each year by the third-party risk team.
+    smf_signed_off: true
+    governance_approved: 2021-05-11
+    annual_cost: 3800000
+    owner: Head of Cards
+
+  - reference: NET-2020-003
+    provider: tp-telco
+    title: Wide area network and private links
+    description: Links between the data centres, the offices and the payment scheme.
+    ict_service: true
+    ict_service_type: S10
+    service_type: Telecom carrier
+    function_category: "CF: Information Technology"
+    material: false
+    start_date: 2020-02-01
+    end_date: 2028-01-31
+    notice_days_firm: 90
+    notice_days_provider: 90
+    governing_law_country: GB
+    service_countries: [GB]
+    reliance: material
+    substitutability: medium
+    alternative_providers: "yes"
+    reintegration: difficult
+    discontinuation_impact: medium
+    exit_plan: documented
+    annual_cost: 640000
+    owner: Head of Network Services
