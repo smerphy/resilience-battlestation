@@ -46,11 +46,27 @@ so an unattested item is marked but does not count as a weak point.
 
 ## The map
 
-- A node shows its worst finding as an icon and the finding's title.
-- "Only weak points" keeps the focus, entities with findings, and the entities
-  on the shortest path between them.
-- A map too large to fit at a readable size opens on its focus at a readable
-  zoom, not shrunk to fit.
+Two views of the same entities: dependencies (top to bottom, what relies on
+what) and data flows (left to right, what data moves where).
+
+- **Nodes** carry a glyph and colour for their pillar, their name, and their
+  worst finding as an icon with its title. The focus is the one inverted node.
+  An entity named as failing by an open incident pulses.
+- **Edges** follow the route the layout engine chose, so parallel edges run
+  side by side, not on top of each other. Critical dependencies are heavier,
+  soft ones dashed.
+- **Pointing at or selecting a node** lights everything connected to it, in
+  both directions, and dims the rest.
+- **Data flows** are coloured and labelled by data asset, with a padlock on
+  restricted data and the jurisdiction where one is recorded. The dots travel
+  in the direction the data moves.
+- **"Only weak points"** keeps the focus, entities with findings, and the
+  entities on the shortest path between them.
+- **Opening.** A map too large to fit at a readable size opens on its focus at
+  a readable zoom. The overview in the corner shows the whole and can be
+  dragged.
+
+Motion stops when the system asks for reduced motion.
 
 ## Conventions
 

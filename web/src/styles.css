@@ -617,28 +617,57 @@ textarea {
 .map-side {
   overflow: auto;
 }
+.map-canvas .react-flow {
+  background: var(--surface-0);
+  --xy-background-pattern-dots-color-default: var(--border);
+  --xy-minimap-background-color-default: var(--surface-1);
+  --xy-minimap-mask-background-color-default: rgb(128 128 128 / 0.18);
+  --xy-edge-label-background-color-default: transparent;
+}
 .map-node {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 8px 0 0;
+  gap: 10px;
+  padding: 0 10px;
   background: var(--surface-1);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
+  border-radius: 12px;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.08),
+    0 6px 16px rgb(0 0 0 / 0.07);
   cursor: pointer;
+  transition:
+    opacity 0.15s,
+    box-shadow 0.15s,
+    transform 0.15s;
 }
-.map-node.focus {
-  border: 2px solid var(--text-primary);
+.map-node:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 2px 4px rgb(0 0 0 / 0.1),
+    0 10px 24px rgb(0 0 0 / 0.12);
 }
-.map-node.selected {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.map-node-swatch {
-  align-self: stretch;
-  width: 8px;
+.map-node-icon,
+.legend-icon {
+  display: grid;
+  place-items: center;
   flex: none;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--tone) 22%, var(--surface-1));
+  color: color-mix(in srgb, var(--tone) 45%, var(--text-primary));
+}
+.map-node-icon {
+  width: 38px;
+  height: 38px;
+}
+.legend-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+.legend-icon svg {
+  width: 14px;
+  height: 14px;
 }
 .map-node-text {
   display: flex;
@@ -647,15 +676,15 @@ textarea {
   flex: 1;
 }
 .map-node-name {
-  font-weight: 600;
-  font-size: 13px;
+  font-weight: 650;
+  font-size: 14px;
   line-height: 1.25;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .map-node-kind {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -668,27 +697,176 @@ textarea {
   justify-content: center;
   flex: none;
 }
+/* The focus is the one inverted node, so the eye lands on it first. */
+.map-node.focus {
+  background: var(--text-primary);
+  border-color: var(--text-primary);
+  color: var(--surface-1);
+  box-shadow:
+    0 0 0 5px color-mix(in srgb, var(--text-primary) 14%, transparent),
+    0 10px 28px rgb(0 0 0 / 0.22);
+}
+.map-node.focus .map-node-kind {
+  color: color-mix(in srgb, var(--surface-1) 78%, var(--text-primary));
+}
+.map-node.focus .map-node-icon {
+  background: var(--tone);
+  color: #191919;
+}
+.map-node.focus .level-icon {
+  stroke: var(--surface-1);
+}
+.map-node.weak-warning:not(.focus) {
+  border: 2px solid var(--level-warning);
+}
+.map-node.weak-critical:not(.focus) {
+  border: 2px solid var(--level-critical);
+  background: var(--status-critical-bg);
+}
+.map-node.map-node.failing {
+  border: 2px solid var(--level-critical);
+  animation: failing-pulse 1.6s ease-out infinite;
+}
+@keyframes failing-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--level-critical) 55%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 14px transparent;
+  }
+}
+.map-node.selected {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.react-flow__node.dim {
+  opacity: 0.28;
+}
 .react-flow__handle {
   opacity: 0;
   pointer-events: none;
 }
+
+/* Edges */
 .react-flow__edge.map-edge .react-flow__edge-path {
   stroke: var(--edge);
-  stroke-width: 1.25;
+  stroke-width: 1.5;
+  transition:
+    opacity 0.15s,
+    stroke-width 0.15s;
+}
+.map-edge-arrow {
+  fill: var(--edge);
+  transition: opacity 0.15s;
 }
 .react-flow__edge.map-edge.soft .react-flow__edge-path {
-  stroke-dasharray: 6 4;
+  stroke-dasharray: 5 5;
 }
 .react-flow__edge.map-edge.critical .react-flow__edge-path {
   stroke: var(--edge-strong);
-  stroke-width: 2;
+  stroke-width: 2.5;
 }
-.react-flow__edge-text {
-  fill: var(--text-primary);
-  font-size: 11px;
+.react-flow__edge.map-edge.critical .map-edge-arrow {
+  fill: var(--edge-strong);
 }
-.react-flow__edge-textbg {
-  fill: var(--surface-1);
+.react-flow__edge.map-edge.flow .react-flow__edge-path {
+  stroke: var(--tone, var(--edge));
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 2 9;
+  animation: edge-travel 1.4s linear infinite;
+}
+.react-flow__edge.map-edge.flow .map-edge-arrow {
+  fill: var(--tone, var(--edge));
+}
+.react-flow__edge.map-edge.lit .react-flow__edge-path {
+  stroke: var(--accent);
+  stroke-width: 3;
+  stroke-dasharray: 8 6;
+  animation: edge-travel-lit 0.7s linear infinite;
+}
+.react-flow__edge.map-edge.lit .map-edge-arrow {
+  fill: var(--accent);
+}
+.react-flow__edge.map-edge.flow.lit .react-flow__edge-path {
+  stroke: var(--tone, var(--accent));
+  stroke-width: 4.5;
+  stroke-dasharray: 2 9;
+  animation: edge-travel 0.6s linear infinite;
+}
+.react-flow__edge.map-edge.flow.lit .map-edge-arrow {
+  fill: var(--tone, var(--accent));
+}
+.react-flow__edge.map-edge.dim .react-flow__edge-path,
+.react-flow__edge.map-edge.dim .map-edge-arrow {
+  opacity: 0.14;
+}
+@keyframes edge-travel {
+  to {
+    stroke-dashoffset: -11;
+  }
+}
+@keyframes edge-travel-lit {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+.flow-chip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 8px;
+  border: 1.5px solid var(--tone, var(--edge));
+  border-radius: 999px;
+  background: var(--surface-1);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.1);
+  transition: opacity 0.15s;
+}
+.flow-chip.dim {
+  opacity: 0.2;
+}
+.flow-chip-note {
+  padding-left: 6px;
+  border-left: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+.react-flow__minimap {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.react-flow__minimap-node {
+  fill: var(--text-secondary);
+  stroke: none;
+}
+.react-flow__minimap-node.tone-1 { fill: var(--series-1); }
+.react-flow__minimap-node.tone-2 { fill: var(--series-2); }
+.react-flow__minimap-node.tone-3 { fill: var(--series-3); }
+.react-flow__minimap-node.tone-4 { fill: var(--series-4); }
+.react-flow__minimap-node.tone-5 { fill: var(--series-5); }
+.react-flow__minimap-node.tone-6 { fill: var(--series-6); }
+.react-flow__minimap-node.tone-7 { fill: var(--series-7); }
+.react-flow__minimap-node.tone-8 { fill: var(--series-8); }
+.react-flow__minimap-node.critical {
+  stroke: var(--level-critical);
+  stroke-width: 12;
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-node,
+  .map-node.failing,
+  .react-flow__edge.map-edge .react-flow__edge-path {
+    animation: none !important;
+    transition: none;
+  }
 }
 .react-flow__controls button {
   background: var(--surface-1);
@@ -723,6 +901,16 @@ textarea {
 }
 .legend-line.soft {
   stroke-dasharray: 6 4;
+}
+.legend-line.critical {
+  stroke: var(--edge-strong);
+  stroke-width: 2.5;
+}
+.legend-line.flow {
+  stroke: var(--tone, var(--edge));
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 2 6;
 }
 .legend .badge {
   padding: 0;
@@ -1266,15 +1454,6 @@ a.badge.incident-alert {
 }
 .workspace-section .map-head .toolbar {
   margin-bottom: 10px;
-}
-
-/* Map weaknesses */
-.map-node.weak-critical {
-  border: 2px solid var(--level-critical);
-  background: var(--status-critical-bg);
-}
-.map-node.weak-warning {
-  border: 2px solid var(--level-warning);
 }
 
 /* Jump to */

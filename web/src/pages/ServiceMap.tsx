@@ -1,139 +1,33 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Background,
-  Controls,
-  Handle,
-  MarkerType,
-  Position,
-  ReactFlow,
-  type Edge,
-  type Node,
-  type NodeProps,
-  type ReactFlowInstance,
-} from "@xyflow/react";
-import ELK from "elkjs/lib/elk.bundled.js";
+import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, type Edge, type Node, type ReactFlowInstance } from "@xyflow/react";
 import { useApp, useLoad } from "../api";
 import { AttestationBadge, LevelIcon, LoadState } from "../components";
 import { formatDate, formatDuration, humanise } from "../format";
+import { usePosture } from "../posture";
 import type { AnalysisResponse, Entity, Level, MapNode, MapResponse, RegistryEntry, Relationship } from "../types";
 import { AttestDialog } from "./AttestDialog";
+import {
+  connected,
+  dataAssets,
+  edgeTypes,
+  layout,
+  NODE_HEIGHT,
+  NODE_WIDTH,
+  nodeTypes,
+  PILLARS,
+  PillarIcon,
+  pillarLabel,
+  toneOf,
+  type DataAsset,
+  type EdgeData,
+  type Laid,
+  type NodeData,
+  type View,
+  type Weakness,
+} from "./mapParts";
 
-type View = "dependencies" | "flows";
-
-// Pillars take categorical colours in this fixed order, so a pillar keeps its
-// colour whichever pillars a given map happens to contain.
-const PILLARS = ["customer", "business_service", "people", "processes", "technology", "facilities", "information", "third_party"];
-const pillarLabel: Record<string, string> = {
-  customer: "Customers",
-  business_service: "Business services",
-  people: "People",
-  processes: "Processes",
-  technology: "Technology",
-  facilities: "Facilities",
-  information: "Information",
-  third_party: "Third parties",
-};
-
-const NODE_WIDTH = 240;
-const NODE_HEIGHT = 64;
 // The map opens no smaller than this, so node text is readable; pan to see the rest.
 const MIN_OPENING_ZOOM = 0.85;
-const elk = new ELK();
-
-interface NodeData extends Record<string, unknown> {
-  entity: Entity;
-  role: MapNode["role"];
-  kindLabel: string;
-  horizontal: boolean;
-  weakness?: Weakness;
-}
-
-/** The worst finding about an entity, with the titles of all of them. */
-interface Weakness {
-  level: Level;
-  notes: string[];
-}
-
-function EntityNode({ data, selected }: NodeProps<Node<NodeData>>) {
-  const { entity, role, kindLabel, horizontal, weakness } = data;
-  return (
-    <div
-      className={`map-node${role === "focus" ? " focus" : ""}${selected ? " selected" : ""}${weakness ? ` weak-${weakness.level}` : ""}`}
-      style={{ width: NODE_WIDTH, height: NODE_HEIGHT }}
-      title={[`${entity.name} (${kindLabel})`, ...(weakness?.notes ?? [])].join("\n")}
-    >
-      <Handle type="target" position={horizontal ? Position.Left : Position.Top} isConnectable={false} />
-      <span className="map-node-swatch" style={{ background: `var(--series-${PILLARS.indexOf(entity.pillar) + 1})` }} />
-      <span className="map-node-text">
-        <span className="map-node-name">{entity.name}</span>
-        <span className="map-node-kind">{weakness ? weakness.notes[0] : kindLabel}</span>
-      </span>
-      {weakness && <LevelIcon level={weakness.level} label={weakness.level === "critical" ? "Critical weakness" : "Weakness"} />}
-      <AttestationBadge status={entity.attestation.status} compact />
-      <Handle type="source" position={horizontal ? Position.Right : Position.Bottom} isConnectable={false} />
-    </div>
-  );
-}
-
-const nodeTypes = { entity: EntityNode };
-
-async function layout(
-  nodes: MapNode[],
-  relationships: Relationship[],
-  view: View,
-  kindLabels: Map<string, string>,
-  weaknesses: Map<string, Weakness>,
-) {
-  const horizontal = view === "flows";
-  const result = await elk.layout({
-    id: "root",
-    layoutOptions: {
-      "elk.algorithm": "layered",
-      "elk.direction": horizontal ? "RIGHT" : "DOWN",
-      "elk.layered.spacing.nodeNodeBetweenLayers": horizontal ? "260" : "70",
-      "elk.layered.spacing.edgeNodeBetweenLayers": horizontal ? "40" : "20",
-      "elk.spacing.nodeNode": "28",
-      "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
-    },
-    children: nodes.map((n) => ({ id: n.entity.id, width: NODE_WIDTH, height: NODE_HEIGHT })),
-    edges: relationships.map((r) => ({ id: r.id, sources: [r.source_id], targets: [r.target_id] })),
-  });
-  const byId = new Map(nodes.map((n) => [n.entity.id, n]));
-
-  const flowNodes: Node<NodeData>[] = (result.children ?? []).map((child) => {
-    const node = byId.get(child.id)!;
-    return {
-      id: child.id,
-      type: "entity",
-      position: { x: child.x ?? 0, y: child.y ?? 0 },
-      data: {
-        entity: node.entity,
-        role: node.role,
-        kindLabel: kindLabels.get(node.entity.kind) ?? humanise(node.entity.kind),
-        horizontal,
-        weakness: weaknesses.get(node.entity.id),
-      },
-      draggable: false,
-      connectable: false,
-    };
-  });
-
-  const flowEdges: Edge[] = relationships.map((r) => {
-    const soft = r.dependency_mode === "soft";
-    const asset = typeof r.attributes.data_asset === "string" ? r.attributes.data_asset : undefined;
-    return {
-      id: r.id,
-      source: r.source_id,
-      target: r.target_id,
-      type: "smoothstep",
-      label: horizontal ? asset : undefined,
-      className: `map-edge${soft && !horizontal ? " soft" : ""}${r.criticality === "critical" && !horizontal ? " critical" : ""}`,
-      markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
-      focusable: false,
-    };
-  });
-  return { flowNodes, flowEdges };
-}
 
 /**
  * Keeps the focus, every entity with a finding against it, and the entities
@@ -180,11 +74,24 @@ export function ServiceMap(props: { entityId?: string; embedded?: boolean }) {
 
   // A map too large to fit at a readable size opens on its focus instead of
   // on the middle of the layout, which may be empty space.
-  const openOnFocus = (instance: ReactFlowInstance<Node<NodeData>, Edge>) => {
+  const openOnFocus = (instance: ReactFlowInstance<Node<NodeData>, Edge<EdgeData>>) => {
+    void instance.fitView({ minZoom: MIN_OPENING_ZOOM }).then(() => settle(instance));
+  };
+  const settle = (instance: ReactFlowInstance<Node<NodeData>, Edge<EdgeData>>) => {
     const zoom = instance.getZoom();
     const focus = instance.getNodes().find((n) => n.data.role === "focus");
     const box = canvas.current?.getBoundingClientRect();
-    if (zoom > MIN_OPENING_ZOOM + 0.001 || !focus || !box) return;
+    if (zoom > MIN_OPENING_ZOOM + 0.001 || !box) return;
+    if (!focus) {
+      // Nothing to centre on: start at the left edge, where the flows begin.
+      const nodes = instance.getNodes();
+      if (nodes.length === 0) return;
+      const left = Math.min(...nodes.map((n) => n.position.x));
+      const top = Math.min(...nodes.map((n) => n.position.y));
+      const bottom = Math.max(...nodes.map((n) => n.position.y)) + NODE_HEIGHT;
+      void instance.setViewport({ x: 32 - left * zoom, y: box.height / 2 - ((top + bottom) / 2) * zoom, zoom });
+      return;
+    }
     void instance.setViewport({
       x: box.width / 2 - (focus.position.x + NODE_WIDTH / 2) * zoom,
       y: box.height / 4 - (focus.position.y + NODE_HEIGHT / 2) * zoom,
@@ -193,7 +100,10 @@ export function ServiceMap(props: { entityId?: string; embedded?: boolean }) {
   };
   const [view, setView] = useState<View>("dependencies");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [flow, setFlow] = useState<{ flowNodes: Node<NodeData>[]; flowEdges: Edge[] } | null>(null);
+  const [flow, setFlow] = useState<Laid | null>(null);
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const posture = usePosture();
+  const assetEntities = useLoad<{ entities: Entity[] }>("/v1/entities?kind=data_asset");
   const [attesting, setAttesting] = useState<Entity | null>(null);
 
   // With no entity chosen, open the first important business service.
@@ -231,15 +141,46 @@ export function ServiceMap(props: { entityId?: string; embedded?: boolean }) {
     return { nodes: map.data.nodes.filter((n) => touched.has(n.entity.id)), relationships };
   }, [map.data, view, weakOnly, weaknesses]);
 
+  const failing = useMemo(() => {
+    const ids = new Set<string>();
+    for (const s of posture.data?.services ?? []) for (const stage of s.chain) for (const item of stage.items) if (item.failing) ids.add(item.id);
+    return ids;
+  }, [posture.data]);
+
+  const assets = useMemo<DataAsset[]>(() => {
+    const classifications = new Map<string, string>();
+    for (const e of assetEntities.data?.entities ?? []) {
+      if (typeof e.attributes.classification === "string") classifications.set(e.name, e.attributes.classification);
+    }
+    return dataAssets(view === "flows" ? (shown?.relationships ?? []) : [], classifications);
+  }, [assetEntities.data, shown, view]);
+
   useEffect(() => {
     setFlow(null);
     if (!shown) return;
     let cancelled = false;
-    void layout(shown.nodes, shown.relationships, view, kindLabels, weaknesses).then((result) => !cancelled && setFlow(result));
+    void layout({ nodes: shown.nodes, relationships: shown.relationships, view, kindLabels, weaknesses, failing, assets }).then(
+      (result) => !cancelled && setFlow(result),
+    );
     return () => {
       cancelled = true;
     };
-  }, [shown, view, kindLabels, weaknesses]);
+  }, [shown, view, kindLabels, weaknesses, failing, assets]);
+
+  // Pointing at or selecting an entity lights everything connected to it and dims the rest.
+  const activeId = hoverId ?? selectedId;
+  const display = useMemo(() => {
+    if (!flow || !shown) return null;
+    if (!activeId || !shown.nodes.some((n) => n.entity.id === activeId)) return flow;
+    const lit = connected(activeId, shown.relationships);
+    return {
+      nodes: flow.nodes.map((n) => ({ ...n, className: lit.nodes.has(n.id) ? "lit" : "dim" })),
+      edges: flow.edges.map((e) => {
+        const emphasis = lit.edges.has(e.id) ? ("lit" as const) : ("dim" as const);
+        return { ...e, className: `${e.className} ${emphasis}`, zIndex: emphasis === "lit" ? 1 : 0, data: { ...e.data!, emphasis } };
+      }),
+    };
+  }, [flow, shown, activeId]);
 
   useEffect(() => setSelectedId(null), [props.entityId, view]);
 
@@ -305,14 +246,15 @@ export function ServiceMap(props: { entityId?: string; embedded?: boolean }) {
                 {view === "flows" ? "No data flows are recorded between the entities on this map." : "Nothing to show."}
               </p>
             ) : (
-              flow && (
+              display && (
                 <ReactFlow
                   key={`${props.entityId}:${view}:${weakOnly}`}
-                  nodes={flow.flowNodes}
-                  edges={flow.flowEdges}
+                  nodes={display.nodes}
+                  edges={display.edges}
                   nodeTypes={nodeTypes}
-                  fitView
-                  fitViewOptions={{ minZoom: MIN_OPENING_ZOOM }}
+                  edgeTypes={edgeTypes}
+                  onNodeMouseEnter={(_, node) => setHoverId(node.id)}
+                  onNodeMouseLeave={() => setHoverId(null)}
                   onInit={openOnFocus}
                   minZoom={0.15}
                   nodesConnectable={false}
@@ -321,12 +263,22 @@ export function ServiceMap(props: { entityId?: string; embedded?: boolean }) {
                   onPaneClick={() => setSelectedId(null)}
                   proOptions={{ hideAttribution: true }}
                 >
-                  <Background gap={24} />
+                  <Background variant={BackgroundVariant.Dots} gap={22} size={1.5} />
                   <Controls showInteractive={false} />
+                  <MiniMap
+                    pannable
+                    zoomable
+                    ariaLabel="Overview of the whole map"
+                    nodeBorderRadius={6}
+                    style={{ width: 150, height: 104 }}
+                    nodeClassName={(n: Node<NodeData>) =>
+                      `tone-${PILLARS.indexOf(n.data.entity.pillar) + 1}${n.data.failing || n.data.weakness?.level === "critical" ? " critical" : ""}`
+                    }
+                  />
                 </ReactFlow>
               )
             )}
-            <Legend pillars={pillarsShown} view={view} />
+            <Legend pillars={pillarsShown} view={view} assets={assets} />
           </div>
 
           <aside className="map-side card" aria-label="Details">
@@ -349,9 +301,12 @@ export function ServiceMap(props: { entityId?: string; embedded?: boolean }) {
                     are what it relies on.
                   </p>
                 ) : (
-                  <p>An arrow shows data moving from one place to another, labelled with the data it carries.</p>
+                  <p>
+                    An arrow shows data moving from one place to another. Its label and colour say which data. A padlock marks restricted
+                    data.
+                  </p>
                 )}
-                <p className="muted">Select an entity for its details.</p>
+                <p className="muted">Point at an entity to light up everything connected to it. Select it for its details.</p>
                 <p className="muted">
                   {shown.nodes.length} entities, {shown.relationships.length} relationships shown.
                 </p>
@@ -373,17 +328,25 @@ export function ServiceMap(props: { entityId?: string; embedded?: boolean }) {
   );
 }
 
-function Legend(props: { pillars: string[]; view: View }) {
+function Legend(props: { pillars: string[]; view: View; assets: DataAsset[] }) {
   return (
     <div className="legend">
       {props.pillars.map((p) => (
         <span key={p} className="legend-item">
-          <span className="legend-swatch" style={{ background: `var(--series-${PILLARS.indexOf(p) + 1})` }} />
+          <span className="legend-icon" style={{ ["--tone" as string]: toneOf(p) }}>
+            <PillarIcon pillar={p} />
+          </span>
           {pillarLabel[p]}
         </span>
       ))}
-      {props.view === "dependencies" && (
+      {props.view === "dependencies" ? (
         <>
+          <span className="legend-item">
+            <svg width="28" height="8" aria-hidden="true">
+              <line x1="0" y1="4" x2="28" y2="4" className="legend-line critical" />
+            </svg>
+            Critical dependency
+          </span>
           <span className="legend-item">
             <svg width="28" height="8" aria-hidden="true">
               <line x1="0" y1="4" x2="28" y2="4" className="legend-line" />
@@ -397,6 +360,16 @@ function Legend(props: { pillars: string[]; view: View }) {
             Soft dependency
           </span>
         </>
+      ) : (
+        props.assets.map((a) => (
+          <span key={a.name} className="legend-item">
+            <svg width="28" height="8" aria-hidden="true" style={a.tone ? { ["--tone" as string]: `var(--series-${a.tone})` } : undefined}>
+              <line x1="0" y1="4" x2="28" y2="4" className="legend-line flow" />
+            </svg>
+            {a.name}
+            {a.classification ? ` (${a.classification})` : ""}
+          </span>
+        ))
       )}
       <span className="legend-item">
         <LevelIcon level="critical" /> Critical weakness
@@ -408,10 +381,7 @@ function Legend(props: { pillars: string[]; view: View }) {
         <AttestationBadge status="current" compact /> Attested
       </span>
       <span className="legend-item">
-        <AttestationBadge status="expired" compact /> Expired
-      </span>
-      <span className="legend-item">
-        <AttestationBadge status="unattested" compact /> Not attested
+        <AttestationBadge status="expired" compact /> Attestation expired
       </span>
     </div>
   );
