@@ -12,6 +12,7 @@ import (
 
 	"github.com/smerphy/resilience-battlestation/internal/analysis"
 	"github.com/smerphy/resilience-battlestation/internal/graph"
+	"github.com/smerphy/resilience-battlestation/internal/incident"
 	"github.com/smerphy/resilience-battlestation/internal/simulation"
 	"github.com/smerphy/resilience-battlestation/internal/store"
 )
@@ -74,6 +75,7 @@ type Evidence struct {
 	Scenarios    []store.Scenario
 	Tests        []store.ScenarioTest
 	Remediations []store.Remediation
+	Incidents    []store.Incident
 }
 
 // LoadEvidence reads the scenario library, the tests performed by validAt
@@ -87,8 +89,28 @@ func LoadEvidence(ctx context.Context, st *store.Store, tenantID uuid.UUID, vali
 	if ev.Tests, err = st.ListScenarioTests(ctx, tenantID, "", validAt); err != nil {
 		return ev, err
 	}
-	ev.Remediations, err = st.ListRemediations(ctx, tenantID, validAt)
+	if ev.Remediations, err = st.ListRemediations(ctx, tenantID, validAt); err != nil {
+		return ev, err
+	}
+	ev.Incidents, err = st.ListIncidents(ctx, tenantID, "", validAt)
 	return ev, err
+}
+
+// IncidentSection reports one incident and what was learned from it.
+type IncidentSection struct {
+	Title         string     `json:"title"`
+	Severity      string     `json:"severity"`
+	Status        string     `json:"status"`
+	StartedAt     time.Time  `json:"started_at"`
+	ResolvedAt    *time.Time `json:"resolved_at,omitempty"`
+	Reportability string     `json:"reportability"`
+	// Services are the confirmed impacts, as they stood at resolution. Empty
+	// while the incident is open.
+	Services  []incident.Clock    `json:"services"`
+	Breaches  int                 `json:"breaches"`
+	RootCause string              `json:"root_cause"`
+	Lessons   string              `json:"lessons"`
+	Actions   []store.Remediation `json:"actions"`
 }
 
 // ScenarioSection reports the latest test of one scenario.
@@ -134,6 +156,9 @@ type Assessment struct {
 	BySeverity map[string]int `json:"findings_by_severity"`
 
 	Scenarios []ScenarioSection `json:"scenarios"`
+	Incidents []IncidentSection `json:"incidents"`
+	// ToleranceBreaches counts confirmed breaches across the incidents.
+	ToleranceBreaches int `json:"tolerance_breaches"`
 	// OpenActions and OverdueActions count remediation actions not yet closed.
 	OpenActions    int `json:"open_actions"`
 	OverdueActions int `json:"overdue_actions"`
@@ -176,7 +201,7 @@ func BuildAssessment(pos Position, ev Evidence, firm, generatedBy string, genera
 	a := Assessment{
 		Firm: firm, ValidAt: pos.ValidAt, GeneratedAt: generatedAt, GeneratedBy: generatedBy,
 		Services: []ServiceSection{}, NotDesignated: []string{},
-		Findings: []FindingRow{}, BySeverity: pos.Analysis.BySeverity, Scenarios: []ScenarioSection{},
+		Findings: []FindingRow{}, BySeverity: pos.Analysis.BySeverity, Scenarios: []ScenarioSection{}, Incidents: []IncidentSection{},
 	}
 
 	actions := map[string][]store.Remediation{}
@@ -284,5 +309,39 @@ func BuildAssessment(pos Position, ev Evidence, firm, generatedBy string, genera
 		}
 		a.Services = append(a.Services, section)
 	}
+
+	for _, i := range ev.Incidents {
+		section := IncidentSection{
+			Title: i.Title, Severity: i.Severity, Status: i.Status, StartedAt: i.StartedAt, ResolvedAt: i.ResolvedAt,
+			Reportability: i.Reportability, RootCause: i.RootCause, Lessons: i.Lessons,
+			Services: []incident.Clock{}, Actions: []store.Remediation{},
+		}
+		// An incident resolved after the date of this document is shown as it stood then: open.
+		if i.ResolvedAt != nil && i.ResolvedAt.After(pos.ValidAt) {
+			section.Status, section.ResolvedAt, section.RootCause, section.Lessons = store.IncidentOpen, nil, "", ""
+		} else if len(i.FinalPosition) > 0 {
+			var final incident.Position
+			if json.Unmarshal(i.FinalPosition, &final) == nil {
+				for _, c := range final.Clocks {
+					if !c.Confirmed {
+						continue
+					}
+					section.Services = append(section.Services, c)
+					if c.State == incident.StateBreached {
+						section.Breaches++
+					}
+				}
+			}
+		}
+		for _, action := range ev.Remediations {
+			if action.SubjectType == store.SubjectIncident && action.SubjectRef == i.ID {
+				section.Actions = append(section.Actions, action)
+			}
+		}
+		a.ToleranceBreaches += section.Breaches
+		a.Incidents = append(a.Incidents, section)
+	}
+	sort.SliceStable(a.Incidents, func(x, y int) bool { return a.Incidents[x].StartedAt.After(a.Incidents[y].StartedAt) })
+
 	return a
 }

@@ -5,7 +5,7 @@ It maps customers and important business services down to the people,
 processes, technology, facilities, information and third parties that deliver
 them, and generates regulatory evidence from that map.
 
-Status: phase 4 of the [roadmap](docs/roadmap.md). The graph loads from YAML or
+Status: phase 5 of the [roadmap](docs/roadmap.md). The graph loads from YAML or
 CSV and can be queried at any point in time. A web UI covers the service
 registry (designations and impact tolerances with four-eyes approval), service
 maps and data flows, attestation, and vulnerabilities found by analysing the
@@ -14,6 +14,9 @@ Connectors for Backstage and AWS Config compare source systems with the map
 and raise the differences for review.
 A scenario library can be simulated against the map, each test is kept as an
 immutable record, and remediation actions track what tests and analysis find.
+During an incident each important business service is timed against its
+impact tolerance, incidents can arrive from PagerDuty or any tool that posts a
+signed webhook, and regulatory notifications are drafted from the record.
 
 ## Documents
 
@@ -26,6 +29,7 @@ immutable record, and remediation actions track what tests and analysis find.
 | [docs/import-format.md](docs/import-format.md) | YAML and CSV import formats and semantics |
 | [docs/api.md](docs/api.md) | HTTP API reference |
 | [docs/discovery.md](docs/discovery.md) | Connectors, drift and how to configure them |
+| [docs/incidents.md](docs/incidents.md) | Tolerance clocks, reporting deadlines and connecting an incident tool |
 | [docs/roadmap.md](docs/roadmap.md) | Phased delivery plan and risks |
 | [docs/adr/](docs/adr/) | Architecture decision records |
 
@@ -39,6 +43,7 @@ immutable record, and remediation actions track what tests and analysis find.
 | `internal/graph` | In-memory point-in-time projection and traversals |
 | `internal/analysis` | Vulnerability rules run over the projection |
 | `internal/simulation` | Scenario simulation over the projection |
+| `internal/incident` | Tolerance clocks and notification drafts |
 | `internal/report` | Self-assessment content and its printable HTML |
 | `internal/discovery` | Connectors, reconciliation and drift |
 | `internal/importer` | YAML and CSV loading, validation, idempotent apply |
@@ -100,6 +105,8 @@ alone still works and produces an API-only binary.
 | `BATTLESTATION_DEV_APPROVER_TOKEN` | `serve` | Optional second development identity, an approver |
 | `BATTLESTATION_DISCOVERY_SCHEDULER` | `serve` | `on` (default) runs connectors on their intervals; `off` leaves that to `discover` jobs |
 | `BATTLESTATION_DRIFT_WEBHOOK_URL` | `serve`, `discover` | Optional URL told when a run finds differences to review |
+| `BATTLESTATION_PAGERDUTY_WEBHOOK_SECRET` | `serve` | Signing secret of a PagerDuty webhook subscription, at least 16 characters. Unset turns the endpoint off. See [docs/incidents.md](docs/incidents.md). |
+| `BATTLESTATION_INCIDENT_WEBHOOK_SECRET` | `serve` | Signing secret for the generic incident webhook, at least 16 characters. Unset turns the endpoint off. |
 
 ## Roles
 

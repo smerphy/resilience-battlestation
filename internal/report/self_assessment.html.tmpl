@@ -116,7 +116,7 @@ third parties needed to deliver it. The lists below are every resource the servi
 <h2>4. Vulnerabilities</h2>
 {{if .Findings}}
 <p>Identified by analysing the maps against the approved impact tolerances and recorded recovery objectives.
-Section 7 describes the method. Each vulnerability is shown with the actions raised against it.</p>
+Section 8 describes the method. Each vulnerability is shown with the actions raised against it.</p>
 <table>
   <thead><tr><th>Severity</th><th>Vulnerability</th><th>Services affected</th><th>Remediation</th></tr></thead>
   <tbody>
@@ -138,7 +138,7 @@ Section 7 describes the method. Each vulnerability is shown with the actions rai
 <h2>5. Scenario testing</h2>
 {{if .Scenarios}}
 <p>Each scenario fails a set of resources together. The result is worked out from the maps, the approved impact
-tolerances and the recorded recovery times. Section 7 describes the method. Only the latest test of each scenario is shown.</p>
+tolerances and the recorded recovery times. Section 8 describes the method. Only the latest test of each scenario is shown.</p>
 {{range .Scenarios}}
 <section class="service">
   <h3>{{.Name}}</h3>
@@ -164,12 +164,39 @@ tolerances and the recorded recovery times. Section 7 describes the method. Only
 {{end}}
 {{else}}<p>No scenarios are defined.</p>{{end}}
 
-<h2>6. What this document does not cover</h2>
+<h2>6. Incidents and lessons learned</h2>
+{{if .Incidents}}
+<p>Disruption times are those the firm confirmed during each incident, measured against the impact tolerance approved
+when the incident was resolved. {{.ToleranceBreaches}} confirmed breaches of tolerance are recorded.</p>
+{{range .Incidents}}
+<section class="service">
+  <h3>{{.Title}}</h3>
+  <p><span class="muted">{{humanise .Severity}}. Started</span> {{datetime .StartedAt}}{{if .ResolvedAt}}<span class="muted">, resolved</span> {{datetimeptr .ResolvedAt}}{{end}}.
+     <span class="muted">Regulatory reporting:</span> {{humanise .Reportability}}.</p>
+  {{if eq .Status "open"}}<p class="gap">This incident was still open at the date of this document.</p>
+  {{else if .Services}}
+  <table>
+    <thead><tr><th>Service</th><th>Disruption against tolerance</th></tr></thead>
+    <tbody>
+    {{range .Services}}<tr><td>{{.ServiceName}}</td><td>{{clock .}}</td></tr>{{end}}
+    </tbody>
+  </table>
+  {{else}}<p>No business service was confirmed as disrupted.</p>{{end}}
+  {{if eq .Status "closed"}}
+  <p><span class="muted">Root cause:</span> {{.RootCause}}</p>
+  <p><span class="muted">Lessons learned:</span> {{.Lessons}}</p>
+  {{else if eq .Status "resolved"}}<p class="gap">Gap: the review of this incident is not closed, so no root cause or lessons are recorded.</p>{{end}}
+  {{range .Actions}}<p class="gap">Action: {{.Title}} ({{actionStatus .}}). {{.Owner}}, due {{.DueDate}}.</p>{{end}}
+</section>
+{{end}}
+{{else}}<p>No incidents are recorded.</p>{{end}}
+
+<h2>7. What this document does not cover</h2>
 <p>These parts of a self-assessment are not generated yet and must be added before board review.</p>
 <ul>
   <li>The testing plan, and why these scenarios are the severe but plausible ones for the firm.</li>
   <li>Results of exercises and live tests beyond the notes recorded with each test in section 5.</li>
-  <li>Lessons learned from tests and incidents.</li>
+  <li>Incidents that were not recorded in this system.</li>
   <li>Communication strategy for disruption.</li>
   <li>The methodology used to identify important business services and set tolerances, beyond the rationales recorded here.</li>
 </ul>
@@ -180,7 +207,7 @@ tolerances and the recorded recovery times. Section 7 describes the method. Only
 <p>{{.OpenProposals}} proposed designations or tolerances were awaiting approval and are not reflected above.</p>
 {{end}}
 
-<h2>7. How vulnerabilities and scenario outcomes are worked out</h2>
+<h2>8. How vulnerabilities and scenario outcomes are worked out</h2>
 <p>Each dependency is recorded as hard or soft, and with or without a substitute.</p>
 <table>
   <thead><tr><th>Vulnerability</th><th>Rule</th></tr></thead>

@@ -224,6 +224,27 @@ select pg_temp.expect_error($s$
   update remediation_action set status = 'done'
 $s$, '23514', 'closed action without a closing time rejected');
 
+-- Incidents: status and its timestamps agree, the timeline is immutable.
+insert into incident (tenant_id, id, title, started_at, created_by, updated_by) values
+  ('00000000-0000-0000-0000-00000000000a', '60000000-0000-0000-0000-000000000001', 'Smoke incident', now() - interval '1 hour', 'smoke', 'smoke');
+insert into incident_event (tenant_id, incident_id, actor, kind) values
+  ('00000000-0000-0000-0000-00000000000a', '60000000-0000-0000-0000-000000000001', 'smoke', 'opened');
+select pg_temp.expect_error($s$
+  update incident_event set actor = 'someone else'
+$s$, '23001', 'incident timeline entry cannot be changed');
+select pg_temp.expect_error($s$
+  update incident set status = 'resolved'
+$s$, '23514', 'resolved incident without a resolution time rejected');
+select pg_temp.expect_error($s$
+  update incident set status = 'closed', resolved_at = now(), closed_at = now()
+$s$, '23514', 'incident closed without root cause and lessons rejected');
+insert into incident_service_impact (tenant_id, incident_id, service_id, level, started_at, declared_by) values
+  ('00000000-0000-0000-0000-00000000000a', '60000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'disrupted', now() - interval '1 hour', 'smoke');
+select pg_temp.expect_error($s$
+  insert into incident_service_impact (tenant_id, incident_id, service_id, level, started_at, declared_by) values
+    ('00000000-0000-0000-0000-00000000000a', '60000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'degraded', now(), 'smoke')
+$s$, '23505', 'second open impact on one service rejected');
+
 -- 6. Tenant isolation.
 set local app.tenant_id = '00000000-0000-0000-0000-00000000000b';
 
@@ -234,6 +255,8 @@ select pg_temp.expect((select count(*) from drift_item) + (select count(*) from 
   'tenant B sees none of tenant A''s drift or runs');
 select pg_temp.expect((select count(*) from scenario) + (select count(*) from scenario_test) + (select count(*) from remediation_action) = 0,
   'tenant B sees none of tenant A''s scenarios, tests or actions');
+select pg_temp.expect((select count(*) from incident) + (select count(*) from incident_event) + (select count(*) from incident_service_impact) = 0,
+  'tenant B sees none of tenant A''s incidents');
 
 select pg_temp.expect_error($s$
   insert into entity (tenant_id, kind) values ('00000000-0000-0000-0000-00000000000a', 'application')

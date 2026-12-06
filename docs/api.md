@@ -105,12 +105,45 @@ and `unaffected`. The rules are in [domain-model.md](domain-model.md).
 | Route | Role | Effect |
 |---|---|---|
 | `GET /v1/remediations` | viewer | Actions raised by `valid_at`, open ones first by due date. `overdue` is judged at `valid_at`; status is the present one. |
-| `POST /v1/remediations` | editor | `subject_type` (`vulnerability` or `scenario_test`), `subject_ref` (finding id or test id), `title`, `owner`, `due_date` (`YYYY-MM-DD`), optional `description` and `service_id`. For a vulnerability send its title as `subject_title`; without it the finding id is stored. For a test the scenario's name is used. |
+| `POST /v1/remediations` | editor | `subject_type` (`vulnerability`, `scenario_test` or `incident`), `subject_ref` (finding id, test id or incident id), `title`, `owner`, `due_date` (`YYYY-MM-DD`), optional `description` and `service_id`. For a vulnerability send its title as `subject_title`; without it the finding id is stored. For a test the scenario's name is used, and for an incident its title. |
 | `PATCH /v1/remediations/{id}` | editor or approver | Any of `status`, `status_note`, `owner`, `due_date`. Statuses are `open`, `in_progress`, `done`, `risk_accepted`. |
 
 Accepting a risk needs the approver role, a `status_note`, and a caller other
 than whoever raised the action. Reopening an accepted risk needs an approver.
 An approver without the editor role can do those two things and nothing else.
+
+### Incidents
+
+Incident reads show the present. `valid_at` on the list only hides incidents
+recorded later.
+
+| Route | Role | Effect |
+|---|---|---|
+| `GET /v1/incidents?status=` | viewer | Incidents, open first, each with its tolerance `position`. `status` is `open`, `resolved` or `closed`. |
+| `GET /v1/incidents/{id}` | viewer | The incident with what is failing, impacts, timeline, notification drafts, `position` and reporting `deadlines`. |
+| `POST /v1/incidents` | editor | `title`, optional `description`, `severity` (`sev1` to `sev4`), `started_at`, `entity_ids`. Returns `201` with `id`. |
+| `PATCH /v1/incidents/{id}` | editor | `title`, `description`, `severity`, optional `started_at`. |
+| `POST /v1/incidents/{id}/entities` | editor | `entity_id` is recorded as failing. |
+| `DELETE /v1/incidents/{id}/entities/{entity}` | editor | No longer recorded as failing. |
+| `POST /v1/incidents/{id}/services/{service}/impact` | editor | `level` is `disrupted` or `degraded`; optional `at` (default now) and `note`. Moving between levels ends the earlier period at `at`. |
+| `POST /v1/incidents/{id}/services/{service}/restore` | editor | Ends the impact at `at` (default now). |
+| `POST /v1/incidents/{id}/notes` | editor | `text` is added to the timeline. |
+| `POST /v1/incidents/{id}/reportability` | editor | `decision` is `reportable` or `not_reportable`, with a `note`. |
+| `POST /v1/incidents/{id}/resolve` | editor | Optional `at`. `409` while any service is still impacted. Stores the position. |
+| `POST /v1/incidents/{id}/reopen` | editor | `note`. Resolved incidents only. |
+| `POST /v1/incidents/{id}/close` | editor | `root_cause` and `lessons`. Final. |
+| `POST /v1/incidents/{id}/notifications` | editor | `phase` is `initial`, `intermediate` or `final`. Stores a draft and returns `201` with `id` and `content`. |
+| `POST /v1/incidents/{id}/notifications/{notification}/sent` | editor | `sent_to`, optional `at`. Records that the draft was submitted elsewhere. |
+
+Each clock in `position.clocks` has `state` (`breached`, `approaching`,
+`no_tolerance`, `within`, `degraded`), `confirmed`, `ongoing`,
+`elapsed_seconds`, `tolerance_seconds`, `remaining_seconds` and `breach_at`.
+A changed incident that is closed returns `409`.
+
+Webhooks from incident tools are at `/hooks/incidents/pagerduty` and
+`/hooks/incidents/generic`. They take a signature, not a bearer token, and
+return `202` with an `outcome` of `created`, `updated`, `duplicate` or
+`ignored`. See [incidents.md](incidents.md).
 
 ## Examples
 

@@ -384,6 +384,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 
 	api := httpapi.New(st, cfg.TenantID, authenticator, ui, log)
 	api.Discovery().WebhookURL = cfg.DriftWebhookURL
+	api.SetIncidentHooks(httpapi.IncidentHooks{PagerDutySecret: cfg.PagerDutyWebhookSecret, GenericSecret: cfg.IncidentWebhookSecret})
 	if cfg.DiscoveryScheduler {
 		go api.Discovery().Schedule(ctx)
 	}

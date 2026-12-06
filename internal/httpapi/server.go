@@ -40,6 +40,7 @@ type API struct {
 	now      func() time.Time
 
 	discovery *discovery.Service
+	hooks     IncidentHooks
 }
 
 // New builds the API. Every /v1 route requires authentication and a role.
@@ -94,6 +95,8 @@ func (a *API) Handler() http.Handler {
 	// Editors change an action; approvers accept or reopen a risk. The handler tells them apart.
 	route("PATCH /v1/remediations/{id}", auth.RoleViewer, a.handleUpdateRemediation)
 
+	a.incidentRoutes(route)
+
 	route("POST /v1/designations", auth.RoleEditor, a.handleProposeDesignation)
 	route("POST /v1/tolerances", auth.RoleEditor, a.handleProposeTolerance)
 	route("POST /v1/attestations", auth.RoleEditor, a.handleAttest)
@@ -124,6 +127,9 @@ func (a *API) Handler() http.Handler {
 	root.HandleFunc("GET /config.json", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, a.ui)
 	})
+	// Incident tools authenticate by signing the body, not with a bearer token.
+	root.HandleFunc("POST /hooks/incidents/pagerduty", a.handlePagerDutyHook)
+	root.HandleFunc("POST /hooks/incidents/generic", a.handleGenericIncidentHook)
 	root.Handle("/v1/", requireAuth(recordPrincipal(v1)))
 	root.Handle("/", webui.Handler(issuerOrigin))
 

@@ -45,7 +45,7 @@ entities:
   - {key: app-mobile-api, kind: application, name: Mobile banking API}
   - {key: app-web-banking, kind: application, name: Online banking web tier}
   - {key: app-customer-auth, kind: application, name: Customer authentication service}
-  - {key: app-payments-gateway, kind: application, name: Payments gateway}
+  - {key: app-payments-gateway, kind: application, name: Payments gateway, attributes: {pagerduty_service_id: PGATEWAY}}
   - {key: app-fraud-engine, kind: application, name: Fraud decision engine}
   - {key: app-core-ledger, kind: application, name: Core banking ledger, attributes: {platform: mainframe}}
   - {key: app-card-switch, kind: application, name: Card authorisation switch}

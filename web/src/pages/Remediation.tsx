@@ -14,6 +14,7 @@ const statusText: Record<RemediationStatus, { icon: string; label: string }> = {
 const subjectText: Record<Action["subject_type"], string> = {
   vulnerability: "Vulnerability",
   scenario_test: "Scenario test",
+  incident: "Incident",
 };
 
 /** Status is always an icon and a label, never colour alone. */
@@ -191,7 +192,7 @@ export function Remediation() {
       <div className="page-head">
         <h1>Remediation</h1>
         <p className="muted">
-          Actions raised against vulnerabilities and scenario tests. Each has an owner and a due date, and appears in the
+          Actions raised against vulnerabilities, scenario tests and incidents. Each has an owner and a due date, and appears in the
           self-assessment.
         </p>
       </div>
@@ -222,8 +223,8 @@ export function Remediation() {
           </div>
           {all.length === 0 ? (
             <p className="card">
-              No actions yet. Raise one from a <a href="#/findings">vulnerability</a> or a recorded{" "}
-              <a href="#/scenarios">scenario test</a>.
+              No actions yet. Raise one from a <a href="#/findings">vulnerability</a>, a recorded{" "}
+              <a href="#/scenarios">scenario test</a> or an <a href="#/incidents">incident</a>.
             </p>
           ) : visible.length === 0 ? (
             <p className="muted">Nothing here.</p>

@@ -23,6 +23,7 @@ const (
 const (
 	SubjectVulnerability = "vulnerability"
 	SubjectScenarioTest  = "scenario_test"
+	SubjectIncident      = "incident"
 )
 
 // Remediation is an action to fix, or a decision to accept, a weakness found
@@ -82,7 +83,7 @@ func (s *Store) CreateRemediation(ctx context.Context, tenantID uuid.UUID, actor
 	in.Title, in.Owner, in.Description = strings.TrimSpace(in.Title), strings.TrimSpace(in.Owner), strings.TrimSpace(in.Description)
 	in.SubjectRef, in.SubjectTitle = strings.TrimSpace(in.SubjectRef), strings.TrimSpace(in.SubjectTitle)
 	switch {
-	case in.SubjectType != SubjectVulnerability && in.SubjectType != SubjectScenarioTest:
+	case in.SubjectType != SubjectVulnerability && in.SubjectType != SubjectScenarioTest && in.SubjectType != SubjectIncident:
 		return "", fmt.Errorf("%w: unknown subject type", ErrInvalid)
 	case in.SubjectRef == "" || len(in.SubjectRef) > 300:
 		return "", fmt.Errorf("%w: say what this action addresses", ErrInvalid)
@@ -112,6 +113,15 @@ func (s *Store) CreateRemediation(ctx context.Context, tenantID uuid.UUID, actor
 			}
 			if err != nil {
 				return fmt.Errorf("check scenario test: %w", err)
+			}
+		}
+		if in.SubjectType == SubjectIncident {
+			err := tx.QueryRow(ctx, `select title from incident where id::text = $1`, in.SubjectRef).Scan(&in.SubjectTitle)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("%w: that incident does not exist", ErrInvalid)
+			}
+			if err != nil {
+				return fmt.Errorf("check incident: %w", err)
 			}
 		}
 		if serviceID != nil {

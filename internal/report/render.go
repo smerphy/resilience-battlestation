@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/smerphy/resilience-battlestation/internal/analysis"
+	"github.com/smerphy/resilience-battlestation/internal/incident"
 	"github.com/smerphy/resilience-battlestation/internal/simulation"
 	"github.com/smerphy/resilience-battlestation/internal/store"
 )
@@ -33,8 +34,9 @@ var typeText = map[string]string{
 }
 
 var tmpl = template.Must(template.New("self-assessment").Funcs(template.FuncMap{
-	"date":     func(t time.Time) string { return t.UTC().Format("2 January 2006") },
-	"datetime": func(t time.Time) string { return t.UTC().Format("2 January 2006 15:04 UTC") },
+	"date":        func(t time.Time) string { return t.UTC().Format("2 January 2006") },
+	"datetime":    func(t time.Time) string { return t.UTC().Format("2 January 2006 15:04 UTC") },
+	"datetimeptr": func(t *time.Time) string { return t.UTC().Format("2 January 2006 15:04 UTC") },
 	"dateptr": func(t *time.Time) string {
 		if t == nil {
 			return ""
@@ -48,6 +50,7 @@ var tmpl = template.Must(template.New("self-assessment").Funcs(template.FuncMap{
 		return *s
 	},
 	"threshold": formatThreshold,
+	"clock":     describeClock,
 	"duration":  func(seconds *float64) string { return analysis.FormatDuration(*seconds) },
 	"join":      strings.Join,
 	"humanise": func(code string) string {
@@ -158,4 +161,21 @@ func groupThousands(v float64) string {
 		return "-" + b.String()
 	}
 	return b.String()
+}
+
+// describeClock says how long a service was disrupted in an incident and
+// where that left it against its tolerance.
+func describeClock(c incident.Clock) string {
+	if c.DisruptedSince == nil {
+		return "Degraded. The service continued to be delivered."
+	}
+	text := "Disrupted for " + incident.Duration(c.ElapsedSeconds) + ". "
+	switch {
+	case c.ToleranceSeconds == nil:
+		return text + "No impact tolerance was approved."
+	case c.State == incident.StateBreached:
+		return text + "Breached the tolerance of " + incident.Duration(*c.ToleranceSeconds) + "."
+	default:
+		return text + "Within the tolerance of " + incident.Duration(*c.ToleranceSeconds) + "."
+	}
 }

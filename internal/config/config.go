@@ -42,9 +42,19 @@ type Server struct {
 	DriftWebhookURL string
 	// DiscoveryScheduler runs connectors on their intervals inside the server.
 	DiscoveryScheduler bool
+
+	// PagerDutyWebhookSecret is the signing secret of a PagerDuty webhook
+	// subscription. Empty turns the PagerDuty endpoint off.
+	PagerDutyWebhookSecret string
+	// IncidentWebhookSecret signs the generic incident webhook. Empty turns
+	// that endpoint off.
+	IncidentWebhookSecret string
 }
 
-const minDevTokenLength = 32
+const (
+	minDevTokenLength      = 32
+	minWebhookSecretLength = 16
+)
 
 // LoadDatabase reads BATTLESTATION_DATABASE_URL.
 func LoadDatabase() (Database, error) {
@@ -97,6 +107,17 @@ func LoadServer() (Server, error) {
 
 		DriftWebhookURL:    os.Getenv("BATTLESTATION_DRIFT_WEBHOOK_URL"),
 		DiscoveryScheduler: envOr("BATTLESTATION_DISCOVERY_SCHEDULER", "on") != "off",
+
+		PagerDutyWebhookSecret: os.Getenv("BATTLESTATION_PAGERDUTY_WEBHOOK_SECRET"),
+		IncidentWebhookSecret:  os.Getenv("BATTLESTATION_INCIDENT_WEBHOOK_SECRET"),
+	}
+	for name, secret := range map[string]string{
+		"BATTLESTATION_PAGERDUTY_WEBHOOK_SECRET": cfg.PagerDutyWebhookSecret,
+		"BATTLESTATION_INCIDENT_WEBHOOK_SECRET":  cfg.IncidentWebhookSecret,
+	} {
+		if secret != "" && len(secret) < minWebhookSecretLength {
+			return Server{}, fmt.Errorf("%s must be at least %d characters", name, minWebhookSecretLength)
+		}
 	}
 	if cfg.DriftWebhookURL != "" {
 		if u, err := url.Parse(cfg.DriftWebhookURL); err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {

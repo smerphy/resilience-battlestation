@@ -446,7 +446,10 @@ const (
 	approverToken = "approver"
 	bothToken     = "both"
 	noRoleToken   = "norole"
-	devToken      = editorToken
+
+	pagerDutySecret   = "pagerduty-signing-secret"
+	genericHookSecret = "generic-signing-secret"
+	devToken          = editorToken
 )
 
 var testPrincipals = tokens{
@@ -467,6 +470,7 @@ func newAPI(t *testing.T, st *store.Store, tenantID uuid.UUID) apiClient {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	api := httpapi.New(st, tenantID, testPrincipals, httpapi.UIConfig{AuthMode: "dev-token"}, log)
+	api.SetIncidentHooks(httpapi.IncidentHooks{PagerDutySecret: pagerDutySecret, GenericSecret: genericHookSecret})
 	server := httptest.NewServer(api.Handler())
 	t.Cleanup(server.Close)
 	return apiClient{t: t, server: server, discovery: api.Discovery()}

@@ -9,7 +9,7 @@ Phases are ordered by dependency. Durations are not estimated yet.
 | 2. Analysis and evidence (done) | First regulatory output generated from the graph | Single points of failure, recovery-time mismatch, concentration, self-assessment export |
 | 3. Discovery (done) | Maps stay current without manual upkeep | Two connectors first (cloud provider, service catalogue or CMDB), reconciliation, drift alerts |
 | 4. Scenario testing (done) | Severe but plausible scenarios run and recorded | Scenario library, simulation, test records, findings and remediation |
-| 5. Live incidents | Tolerance position visible during an incident | Incident tool integration, tolerance clock, notification drafts |
+| 5. Live incidents (done) | Tolerance position visible during an incident | Incident tool integration, tolerance clock, notification drafts |
 | 6. Third parties and reporting | Third-party and cross-border reporting covered | Supplier register, CTP exposure, DORA Register of Information, incident reports |
 
 Phases 0 to 2 are the minimum useful product.
@@ -27,7 +27,7 @@ Phases 0 to 2 are the minimum useful product.
 
 ## Open questions
 
-1. Final rules and effective dates for UK incident and third-party reporting.
+1. The field list of the FCA and PRA incident report form (rules final in PS26/2 and PS7/26, in force 18 March 2027), and whether the firm reports as standard or enhanced.
 2. Which source systems hold the best existing dependency data at the first
    firm.
 3. Intellectual property ownership if the tool is later offered to other firms.
@@ -46,7 +46,7 @@ Phases 0 to 2 are the minimum useful product.
 | Import cannot retire records or correct history | Before first deployment |
 | Projection is rebuilt from the database on every request, including each analysis run; the UI loads the whole graph | When the graph outgrows a few thousand entities |
 | Common-mode failure of alternatives is caught by simulating a scenario, not by the vulnerability rules. Capacity of a substitute is not modelled | When capacity data has a source |
-| The self-assessment draft omits lessons learned from incidents and communications plans | Phase 5 |
+| The self-assessment draft omits communications plans and the testing plan | Phase 6 |
 | Exports are regenerated on demand; the generated document is not stored or hashed | Before the first export goes to a board |
 | Regulatory facts are read at valid time only, so a past export shows later corrections to designations | Before the first export goes to a board |
 | Import writes row by row; reconciliation writes accepted items one at a time | When a source exceeds tens of thousands of resources |
@@ -57,12 +57,20 @@ Phases 0 to 2 are the minimum useful product.
 | Drift alerts go to one webhook, not to the owner of the affected record | When ownership scoping lands |
 | The observation log is not partitioned and has no retention policy | Before the first high-volume connector |
 | No Kubernetes, CMDB, identity provider or HR connector | As sources are prioritised |
-| Entity freshness limits per kind are stored but not yet reported | Phase 5 |
-| A desktop exercise or live test records its findings as notes; observed outcomes per service are not structured, so the recorded status is the map's prediction | Phase 5, when incidents supply observed disruption |
+| Entity freshness limits per kind are stored but not yet reported | Phase 6 |
+| A desktop exercise or live test records its findings as notes; observed outcomes per service are not structured, so the recorded status is the map's prediction | When exercises are run through the incident workflow |
 | Simulation assumes a substitute that is not in the map survives the scenario, and says so in the outcome | When substitutes are mapped as entities |
 | Simulation judges only the maximum tolerable duration, not volume or value tolerances | When those tolerances have data behind them |
 | A remediation action raised against a vulnerability refers to it by finding id; if the map changes so the finding disappears, the action remains without a live subject | Before the first export goes to a board |
 | Remediation history is in the audit log only; a past view lists actions with their present status | Before the first export goes to a board |
 | Scenarios are not approved by a second person before they are tested | When the scenario library is owned by a committee |
+| Nothing alerts when a tolerance clock passes a threshold or a reporting deadline nears; the position is seen only by looking | Before first live use |
+| Notification drafts state the facts held; they are not mapped to the fields of the regulators' form, and the standard and enhanced reports are not distinguished | Before 18 March 2027 |
+| Reporting deadlines ignore public holidays and the 4-hour deadline for payment service providers | Before 18 March 2027 |
+| The PagerDuty webhook is tested against hand-built payloads, not a live subscription | Before first deployment |
+| Webhook endpoints have no rate limit or replay window beyond event ids | Before first deployment |
+| An incident's observed recovery time does not update an entity's demonstrated recovery time | Phase 6 |
+| The tolerance clock judges duration only, and uses the tolerance in force now, not at each moment of the incident | When volume or value tolerances have data behind them |
+| Incidents are not bitemporal; a past view lists them with their present state | Before the first export goes to a board |
 | Migration checksums | First production install |
 | No CI workflow | Before a second contributor |

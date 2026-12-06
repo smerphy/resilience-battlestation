@@ -26,10 +26,13 @@ continuous evidence, not initial compliance.
 |---|---|---|
 | PRA SS2/21 | Outsourcing and third-party register, materiality, exit plans, concentration risk | Third-party entities, supplier relationships, concentration analysis |
 | Critical Third Parties regime (FSMA 2023, PRA SS6/24, FCA PS24/16) | Obligations fall on designated CTPs, not firms | Tag dependencies on designated CTPs and show aggregate exposure |
-| PRA CP17/24, FCA CP24/28 | Operational incident reporting and structured third-party reporting | Incident report workflow and register export |
+| FCA PS26/2, PRA PS7/26 and SS1/26 (final rules published 18 March 2026, in force 18 March 2027) | Operational incident reporting in initial, intermediate and final phases; structured third-party reporting | Reporting decision and deadlines per incident, notification drafts; register export in phase 6 |
 
-**Open item:** confirm the final incident and third-party reporting rules and
-their effective dates before designing the reporting schema.
+**Open item:** check the notification drafts against the published reporting
+template and guidance (FG26/3, SS1/26), and confirm whether the firm reports
+as standard or enhanced, before 18 March 2027. Until that date FCA Principle
+11 (SUP 15.3) and PRA Fundamental Rule 7 govern incident notification, and
+they continue to apply afterwards.
 
 ## Secondary
 

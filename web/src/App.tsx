@@ -5,6 +5,7 @@ import { formatDateTime } from "./format";
 import { Attestations } from "./pages/Attestations";
 import { Discovery } from "./pages/Discovery";
 import { Findings } from "./pages/Findings";
+import { Incidents, OpenIncidentsLink } from "./pages/Incidents";
 import { Registry } from "./pages/Registry";
 import { Remediation } from "./pages/Remediation";
 import { Scenarios } from "./pages/Scenarios";
@@ -13,7 +14,8 @@ import type { Me, Taxonomy } from "./types";
 
 type Route = { page: "registry" } | { page: "map"; entityId?: string } | { page: "attestations" } | { page: "findings" } | { page: "discovery" }
   | { page: "scenarios" }
-  | { page: "remediation" };
+  | { page: "remediation" }
+  | { page: "incidents"; incidentId?: string };
 
 function parseRoute(hash: string): Route {
   const [, page, arg] = hash.replace(/^#/, "").split("/");
@@ -23,6 +25,7 @@ function parseRoute(hash: string): Route {
   if (page === "discovery") return { page: "discovery" };
   if (page === "scenarios") return { page: "scenarios" };
   if (page === "remediation") return { page: "remediation" };
+  if (page === "incidents") return { page: "incidents", incidentId: arg || undefined };
   return { page: "registry" };
 }
 
@@ -129,6 +132,7 @@ function Shell(props: { session: Session }) {
     { page: "findings", label: "Vulnerabilities", href: "#/findings" },
     { page: "scenarios", label: "Scenario testing", href: "#/scenarios" },
     { page: "remediation", label: "Remediation", href: "#/remediation" },
+    { page: "incidents", label: "Incidents", href: "#/incidents" },
     { page: "discovery", label: "Discovery", href: "#/discovery" },
   ];
 
@@ -144,6 +148,7 @@ function Shell(props: { session: Session }) {
           ))}
         </nav>
         <div className="topbar-right">
+          <OpenIncidentsLink />
           <TimeControl validAt={validAt} onChange={setValidAt} />
           <span className="who" title={`Roles: ${ctx.me.roles.join(", ")}`}>
             {ctx.me.name}
@@ -169,6 +174,7 @@ function Shell(props: { session: Session }) {
         {route.page === "discovery" && <Discovery />}
         {route.page === "scenarios" && <Scenarios />}
         {route.page === "remediation" && <Remediation />}
+        {route.page === "incidents" && <Incidents incidentId={route.incidentId} />}
       </main>
     </AppCtx.Provider>
   );

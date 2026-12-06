@@ -171,12 +171,27 @@ time of the map, the outcome per service, who ran it and how (simulation,
 desktop exercise or live test). An exercise or live test must say what it
 found.
 
-A remediation action is raised against a vulnerability or a scenario test. It
+A remediation action is raised against a vulnerability, a scenario test or an
+incident. It
 has an owner, a due date and a status: open, in progress, done or risk
 accepted. Accepting a risk needs a reason and an approver other than the
 person who raised the action.
 
+## Incidents
+
+An incident records what is failing, confirmed periods of disruption or
+degradation per business service, a timeline, the regulatory reporting
+decision and notification drafts. The tolerance clock of a service is the
+total of its confirmed disrupted periods against the approved maximum
+tolerable duration. The map's prediction for unconfirmed services is shown
+beside it. See [incidents.md](incidents.md) and
+[ADR 0009](adr/0009-people-confirm-service-disruption.md).
+
+An incident is open, then resolved, then closed. Resolution stores the
+tolerance position. Closing records the root cause and lessons learned and is
+final. Remediation actions can be raised against an incident.
+
 ## Planned, not yet in the schema
 
-Incidents and tolerance clocks, obligations and evidence links, report
-templates.
+Obligations and evidence links, report templates as data, the third-party
+register.

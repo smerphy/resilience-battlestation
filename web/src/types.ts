@@ -284,7 +284,7 @@ export type RemediationStatus = "open" | "in_progress" | "done" | "risk_accepted
 
 export interface Remediation {
   id: string;
-  subject_type: "vulnerability" | "scenario_test";
+  subject_type: "vulnerability" | "scenario_test" | "incident";
   subject_ref: string;
   subject_title: string;
   service_id?: string;
@@ -301,4 +301,74 @@ export interface Remediation {
   updated_at: string;
   updated_by: string;
   closed_at?: string;
+}
+
+export type ClockState = "breached" | "approaching" | "no_tolerance" | "within" | "degraded";
+
+export interface Clock {
+  service_id: string;
+  service_name: string;
+  state: ClockState;
+  confirmed: boolean;
+  ongoing: boolean;
+  elapsed_seconds: number;
+  tolerance_seconds?: number;
+  remaining_seconds?: number;
+  breach_at?: string;
+  disrupted_since?: string;
+  restored_at?: string;
+  customer_segments: string[];
+  path: PathStep[];
+  notes: string[];
+}
+
+export interface IncidentPosition {
+  at: string;
+  clocks: Clock[];
+  worst?: ClockState;
+  worst_predicted?: ClockState;
+}
+
+export type IncidentStatus = "open" | "resolved" | "closed";
+export type NotificationPhase = "initial" | "intermediate" | "final";
+
+export interface Incident {
+  id: string;
+  source: string;
+  external_id?: string;
+  external_url?: string;
+  title: string;
+  description: string;
+  severity: "sev1" | "sev2" | "sev3" | "sev4";
+  status: IncidentStatus;
+  started_at: string;
+  detected_at: string;
+  resolved_at?: string;
+  closed_at?: string;
+  root_cause: string;
+  lessons: string;
+  reportability: "undetermined" | "reportable" | "not_reportable";
+  reportability_decided_at?: string;
+  reportability_decided_by?: string;
+  reportability_note: string;
+  position: IncidentPosition;
+}
+
+export interface IncidentNotification {
+  id: string;
+  phase: NotificationPhase;
+  content: string;
+  generated_at: string;
+  generated_by: string;
+  sent_at?: string;
+  sent_by?: string;
+  sent_to?: string;
+}
+
+export interface IncidentDetail extends Incident {
+  entities: { id: string; name: string; kind: string; added_at: string; added_by: string }[];
+  impacts: { id: string; service_id: string; level: "disrupted" | "degraded"; started_at: string; ended_at?: string }[];
+  events: { id: string; at: string; actor: string; kind: string; detail: Record<string, unknown> }[];
+  notifications: IncidentNotification[];
+  deadlines: { initial_due_at?: string; initial_sent_at?: string; final_due_at?: string; final_sent_at?: string };
 }
