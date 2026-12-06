@@ -6,10 +6,12 @@ processes, technology, facilities, information and third parties that deliver
 them, and generates regulatory evidence from that map.
 
 Status: phase 5 of the [roadmap](docs/roadmap.md). The graph loads from YAML or
-CSV and can be queried at any point in time. A web UI covers the service
-registry (designations and impact tolerances with four-eyes approval), service
-maps and data flows, attestation, and vulnerabilities found by analysing the
-maps. A self-assessment draft can be exported as a printable document.
+CSV and can be queried at any point in time. A web UI opens on a posture
+board, one row per important business service, and gives each service a page
+of its own: what it relies on, its weak points, tests, evidence and any open
+incident. It also covers designations and impact tolerances with four-eyes
+approval, service maps and data flows, attestation, and vulnerabilities found
+by analysing the maps. A self-assessment draft can be exported as a printable document.
 Connectors for Backstage and AWS Config compare source systems with the map
 and raise the differences for review.
 A scenario library can be simulated against the map, each test is kept as an
@@ -31,6 +33,7 @@ signed webhook, and regulatory notifications are drafted from the record.
 | [docs/discovery.md](docs/discovery.md) | Connectors, drift and how to configure them |
 | [docs/incidents.md](docs/incidents.md) | Tolerance clocks, reporting deadlines and connecting an incident tool |
 | [docs/roadmap.md](docs/roadmap.md) | Phased delivery plan and risks |
+| [docs/ui.md](docs/ui.md) | How the web UI is organised and why |
 | [docs/adr/](docs/adr/) | Architecture decision records |
 
 ## Layout

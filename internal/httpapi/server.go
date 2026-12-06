@@ -74,6 +74,7 @@ func (a *API) Handler() http.Handler {
 	route("GET /v1/entities/{id}/map", auth.RoleViewer, a.handleMap)
 	route("GET /v1/registry", auth.RoleViewer, a.handleRegistry)
 	route("GET /v1/analysis", auth.RoleViewer, a.handleAnalysis)
+	route("GET /v1/posture", auth.RoleViewer, a.handlePosture)
 	route("POST /v1/self-assessment", auth.RoleViewer, a.handleSelfAssessment)
 
 	route("GET /v1/connectors", auth.RoleViewer, a.handleListConnectors)

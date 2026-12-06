@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
   Controls,
@@ -9,12 +9,13 @@ import {
   type Edge,
   type Node,
   type NodeProps,
+  type ReactFlowInstance,
 } from "@xyflow/react";
 import ELK from "elkjs/lib/elk.bundled.js";
 import { useApp, useLoad } from "../api";
-import { AttestationBadge, LoadState } from "../components";
+import { AttestationBadge, LevelIcon, LoadState } from "../components";
 import { formatDate, formatDuration, humanise } from "../format";
-import type { Entity, MapNode, MapResponse, RegistryEntry, Relationship } from "../types";
+import type { AnalysisResponse, Entity, Level, MapNode, MapResponse, RegistryEntry, Relationship } from "../types";
 import { AttestDialog } from "./AttestDialog";
 
 type View = "dependencies" | "flows";
@@ -33,8 +34,10 @@ const pillarLabel: Record<string, string> = {
   third_party: "Third parties",
 };
 
-const NODE_WIDTH = 210;
-const NODE_HEIGHT = 58;
+const NODE_WIDTH = 240;
+const NODE_HEIGHT = 64;
+// The map opens no smaller than this, so node text is readable; pan to see the rest.
+const MIN_OPENING_ZOOM = 0.85;
 const elk = new ELK();
 
 interface NodeData extends Record<string, unknown> {
@@ -42,22 +45,30 @@ interface NodeData extends Record<string, unknown> {
   role: MapNode["role"];
   kindLabel: string;
   horizontal: boolean;
+  weakness?: Weakness;
+}
+
+/** The worst finding about an entity, with the titles of all of them. */
+interface Weakness {
+  level: Level;
+  notes: string[];
 }
 
 function EntityNode({ data, selected }: NodeProps<Node<NodeData>>) {
-  const { entity, role, kindLabel, horizontal } = data;
+  const { entity, role, kindLabel, horizontal, weakness } = data;
   return (
     <div
-      className={`map-node${role === "focus" ? " focus" : ""}${selected ? " selected" : ""}`}
+      className={`map-node${role === "focus" ? " focus" : ""}${selected ? " selected" : ""}${weakness ? ` weak-${weakness.level}` : ""}`}
       style={{ width: NODE_WIDTH, height: NODE_HEIGHT }}
-      title={`${entity.name} (${kindLabel})`}
+      title={[`${entity.name} (${kindLabel})`, ...(weakness?.notes ?? [])].join("\n")}
     >
       <Handle type="target" position={horizontal ? Position.Left : Position.Top} isConnectable={false} />
       <span className="map-node-swatch" style={{ background: `var(--series-${PILLARS.indexOf(entity.pillar) + 1})` }} />
       <span className="map-node-text">
         <span className="map-node-name">{entity.name}</span>
-        <span className="map-node-kind">{kindLabel}</span>
+        <span className="map-node-kind">{weakness ? weakness.notes[0] : kindLabel}</span>
       </span>
+      {weakness && <LevelIcon level={weakness.level} label={weakness.level === "critical" ? "Critical weakness" : "Weakness"} />}
       <AttestationBadge status={entity.attestation.status} compact />
       <Handle type="source" position={horizontal ? Position.Right : Position.Bottom} isConnectable={false} />
     </div>
@@ -66,7 +77,13 @@ function EntityNode({ data, selected }: NodeProps<Node<NodeData>>) {
 
 const nodeTypes = { entity: EntityNode };
 
-async function layout(nodes: MapNode[], relationships: Relationship[], view: View, kindLabels: Map<string, string>) {
+async function layout(
+  nodes: MapNode[],
+  relationships: Relationship[],
+  view: View,
+  kindLabels: Map<string, string>,
+  weaknesses: Map<string, Weakness>,
+) {
   const horizontal = view === "flows";
   const result = await elk.layout({
     id: "root",
@@ -94,6 +111,7 @@ async function layout(nodes: MapNode[], relationships: Relationship[], view: Vie
         role: node.role,
         kindLabel: kindLabels.get(node.entity.kind) ?? humanise(node.entity.kind),
         horizontal,
+        weakness: weaknesses.get(node.entity.id),
       },
       draggable: false,
       connectable: false,
@@ -117,11 +135,62 @@ async function layout(nodes: MapNode[], relationships: Relationship[], view: Vie
   return { flowNodes, flowEdges };
 }
 
-export function ServiceMap(props: { entityId?: string }) {
+/**
+ * Keeps the focus, every entity with a finding against it, and the entities
+ * on the shortest path between the two, so each weak point stays connected.
+ */
+function weakPointsOnly(nodes: MapNode[], relationships: Relationship[], weaknesses: Map<string, Weakness>) {
+  const focus = nodes.find((n) => n.role === "focus");
+  if (!focus) return { nodes, relationships };
+  const keep = new Set([focus.entity.id]);
+  for (const step of [(r: Relationship) => [r.source_id, r.target_id] as const, (r: Relationship) => [r.target_id, r.source_id] as const]) {
+    const next = new Map<string, string[]>();
+    for (const r of relationships) {
+      const [from, to] = step(r);
+      next.set(from, [...(next.get(from) ?? []), to]);
+    }
+    const parent = new Map<string, string>();
+    const queue = [focus.entity.id];
+    for (let i = 0; i < queue.length; i++) {
+      for (const to of next.get(queue[i]!) ?? []) {
+        if (to === focus.entity.id || parent.has(to)) continue;
+        parent.set(to, queue[i]!);
+        queue.push(to);
+      }
+    }
+    for (const id of parent.keys()) {
+      if (!weaknesses.has(id)) continue;
+      for (let at: string | undefined = id; at && !keep.has(at); at = parent.get(at)) keep.add(at);
+    }
+  }
+  return {
+    nodes: nodes.filter((n) => keep.has(n.entity.id)),
+    relationships: relationships.filter((r) => keep.has(r.source_id) && keep.has(r.target_id)),
+  };
+}
+
+export function ServiceMap(props: { entityId?: string; embedded?: boolean }) {
   const { taxonomy } = useApp();
-  const entities = useLoad<{ entities: Entity[] }>("/v1/entities");
+  const entities = useLoad<{ entities: Entity[] }>(props.embedded ? null : "/v1/entities");
   const registry = useLoad<{ services: RegistryEntry[] }>(props.entityId ? null : "/v1/registry");
   const map = useLoad<MapResponse>(props.entityId ? `/v1/entities/${props.entityId}/map` : null);
+  const analysis = useLoad<AnalysisResponse>("/v1/analysis");
+  const [weakOnly, setWeakOnly] = useState(false);
+  const canvas = useRef<HTMLDivElement>(null);
+
+  // A map too large to fit at a readable size opens on its focus instead of
+  // on the middle of the layout, which may be empty space.
+  const openOnFocus = (instance: ReactFlowInstance<Node<NodeData>, Edge>) => {
+    const zoom = instance.getZoom();
+    const focus = instance.getNodes().find((n) => n.data.role === "focus");
+    const box = canvas.current?.getBoundingClientRect();
+    if (zoom > MIN_OPENING_ZOOM + 0.001 || !focus || !box) return;
+    void instance.setViewport({
+      x: box.width / 2 - (focus.position.x + NODE_WIDTH / 2) * zoom,
+      y: box.height / 4 - (focus.position.y + NODE_HEIGHT / 2) * zoom,
+      zoom,
+    });
+  };
   const [view, setView] = useState<View>("dependencies");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [flow, setFlow] = useState<{ flowNodes: Node<NodeData>[]; flowEdges: Edge[] } | null>(null);
@@ -138,25 +207,39 @@ export function ServiceMap(props: { entityId?: string }) {
   const kindLabels = useMemo(() => new Map(taxonomy.entity_kinds.map((k) => [k.code, k.label])), [taxonomy]);
   const typeLabels = useMemo(() => new Map(taxonomy.relationship_types.map((t) => [t.code, t.label])), [taxonomy]);
 
+  const weaknesses = useMemo(() => {
+    const rank: Record<string, number> = { critical: 0, warning: 1 };
+    const found = new Map<string, Weakness>();
+    for (const f of analysis.data?.findings ?? []) {
+      if (!f.entity_id) continue;
+      const level: Level = f.severity === "critical" || f.severity === "high" ? "critical" : "warning";
+      const known = found.get(f.entity_id);
+      if (!known) found.set(f.entity_id, { level, notes: [f.title] });
+      else found.set(f.entity_id, { level: rank[level]! < rank[known.level]! ? level : known.level, notes: [...known.notes, f.title] });
+    }
+    return found;
+  }, [analysis.data]);
+
   const shown = useMemo(() => {
     if (!map.data) return null;
     if (view === "dependencies") {
-      return { nodes: map.data.nodes, relationships: map.data.relationships.filter((r) => r.propagates_failure) };
+      const all = { nodes: map.data.nodes, relationships: map.data.relationships.filter((r) => r.propagates_failure) };
+      return weakOnly ? weakPointsOnly(all.nodes, all.relationships, weaknesses) : all;
     }
     const relationships = map.data.relationships.filter((r) => r.type === "flows_to");
     const touched = new Set(relationships.flatMap((r) => [r.source_id, r.target_id]));
     return { nodes: map.data.nodes.filter((n) => touched.has(n.entity.id)), relationships };
-  }, [map.data, view]);
+  }, [map.data, view, weakOnly, weaknesses]);
 
   useEffect(() => {
     setFlow(null);
     if (!shown) return;
     let cancelled = false;
-    void layout(shown.nodes, shown.relationships, view, kindLabels).then((result) => !cancelled && setFlow(result));
+    void layout(shown.nodes, shown.relationships, view, kindLabels, weaknesses).then((result) => !cancelled && setFlow(result));
     return () => {
       cancelled = true;
     };
-  }, [shown, view, kindLabels]);
+  }, [shown, view, kindLabels, weaknesses]);
 
   useEffect(() => setSelectedId(null), [props.entityId, view]);
 
@@ -175,24 +258,32 @@ export function ServiceMap(props: { entityId?: string }) {
 
   return (
     <>
-      <div className="page-head map-head">
-        <h1>Service map</h1>
+      <div className={props.embedded ? "map-head" : "page-head map-head"}>
+        {!props.embedded && <h1>Service map</h1>}
         <div className="toolbar">
-          <label className="inline">
-            <span>Focus</span>
-            <select value={props.entityId ?? ""} onChange={(e) => (location.hash = `#/map/${e.target.value}`)}>
-              {!props.entityId && <option value="">Choose…</option>}
-              {grouped.map(([label, items]) => (
-                <optgroup key={label} label={label}>
-                  {items.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
+          {!props.embedded && (
+            <label className="inline">
+              <span>Focus</span>
+              <select value={props.entityId ?? ""} onChange={(e) => (location.hash = `#/map/${e.target.value}`)}>
+                {!props.entityId && <option value="">Choose…</option>}
+                {grouped.map(([label, items]) => (
+                  <optgroup key={label} label={label}>
+                    {items.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+          )}
+          {view === "dependencies" && (
+            <label className="check">
+              <input type="checkbox" checked={weakOnly} onChange={(e) => setWeakOnly(e.target.checked)} />
+              Only weak points
+            </label>
+          )}
           <div className="segmented" role="group" aria-label="View">
             <button aria-pressed={view === "dependencies"} onClick={() => setView("dependencies")}>
               Dependencies
@@ -208,17 +299,21 @@ export function ServiceMap(props: { entityId?: string }) {
 
       {shown && (
         <div className="map-layout">
-          <div className="map-canvas card">
+          <div className="map-canvas card" ref={canvas}>
             {shown.nodes.length === 0 ? (
-              <p className="muted map-empty">No data flows are recorded between the entities on this map.</p>
+              <p className="muted map-empty">
+                {view === "flows" ? "No data flows are recorded between the entities on this map." : "Nothing to show."}
+              </p>
             ) : (
               flow && (
                 <ReactFlow
-                  key={`${props.entityId}:${view}`}
+                  key={`${props.entityId}:${view}:${weakOnly}`}
                   nodes={flow.flowNodes}
                   edges={flow.flowEdges}
                   nodeTypes={nodeTypes}
                   fitView
+                  fitViewOptions={{ minZoom: MIN_OPENING_ZOOM }}
+                  onInit={openOnFocus}
                   minZoom={0.15}
                   nodesConnectable={false}
                   nodesDraggable={false}
@@ -242,6 +337,7 @@ export function ServiceMap(props: { entityId?: string }) {
                 relationships={map.data!.relationships}
                 names={names}
                 typeLabels={typeLabels}
+                weakness={weaknesses.get(selected.entity.id)}
                 onAttest={() => setAttesting(selected.entity)}
               />
             ) : (
@@ -303,6 +399,12 @@ function Legend(props: { pillars: string[]; view: View }) {
         </>
       )}
       <span className="legend-item">
+        <LevelIcon level="critical" /> Critical weakness
+      </span>
+      <span className="legend-item">
+        <LevelIcon level="warning" /> Weakness
+      </span>
+      <span className="legend-item">
         <AttestationBadge status="current" compact /> Attested
       </span>
       <span className="legend-item">
@@ -321,6 +423,7 @@ function Details(props: {
   relationships: Relationship[];
   names: Map<string, string>;
   typeLabels: Map<string, string>;
+  weakness?: Weakness;
   onAttest: () => void;
 }) {
   const { live, can } = useApp();
@@ -334,6 +437,16 @@ function Details(props: {
       <h2>{entity.name}</h2>
       <p className="muted">{props.kindLabel}</p>
       {entity.description && <p>{entity.description}</p>}
+      {props.weakness && (
+        <ul className={`row-list weakness level-bg-${props.weakness.level}`}>
+          {props.weakness.notes.map((note) => (
+            <li key={note}>
+              <LevelIcon level={props.weakness!.level} />
+              <span>{note}</span>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {role !== "focus" && (
         <p>

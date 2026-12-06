@@ -99,3 +99,43 @@ func (a *API) handleSelfAssessment(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(page.Bytes())
 }
+
+// handlePosture returns the posture board: every important business service
+// with its tolerance, testing, mapping, vulnerabilities, remediation and
+// open incidents.
+func (a *API) handlePosture(w http.ResponseWriter, r *http.Request) {
+	pos, ok := a.loadPosition(w, r)
+	if !ok {
+		return
+	}
+	evidence, err := report.LoadEvidence(r.Context(), a.store, a.tenantID, pos.ValidAt)
+	if err != nil {
+		a.internalError(w, r, "load evidence", err)
+		return
+	}
+	now := a.now()
+	open := []report.OpenIncident{}
+	for _, i := range evidence.Incidents {
+		if i.ResolvedAt != nil && !i.ResolvedAt.After(pos.ValidAt) {
+			continue
+		}
+		entry := report.OpenIncident{Incident: i}
+		// A live incident gets its running clocks. One that has since been
+		// resolved was open at the moment viewed, but its position then is
+		// not stored, so it is listed without clocks.
+		if i.ResolvedAt == nil {
+			d, err := a.store.GetIncident(r.Context(), a.tenantID, i.ID)
+			if err != nil {
+				a.internalError(w, r, "get incident", err)
+				return
+			}
+			position := incidentPosition(pos, d, now)
+			entry.Position = &position
+			for _, e := range d.Entities {
+				entry.FailingIDs = append(entry.FailingIDs, e.ID)
+			}
+		}
+		open = append(open, entry)
+	}
+	writeJSON(w, http.StatusOK, report.BuildPosture(pos, evidence, open))
+}

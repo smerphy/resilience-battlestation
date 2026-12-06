@@ -35,6 +35,7 @@ Responses echo both values.
 | `GET /v1/entities/{id}/map` | The entity, everything that relies on it and everything it relies on, with all relationships between them |
 | `GET /v1/registry` | Every business service with its designation, tolerances, open proposals and gaps. Accepts `valid_at` only. |
 | `GET /v1/analysis` | Vulnerabilities for the services designated at `valid_at`, with counts by severity and type. Accepts `valid_at` only. |
+| `GET /v1/posture` | The posture board: each important business service with a level and wording for tolerance, testing, mapping, vulnerabilities, remediation and incidents; what it relies on grouped by kind of resource; its findings, latest scenario tests, open actions and open incidents with their clocks. Also the business services not designated and the dependencies most services share. Accepts `valid_at` only. An incident resolved since `valid_at` is listed without a clock. |
 | `POST /v1/self-assessment` | Self-assessment draft as a self-contained HTML attachment, or JSON with `format=json`. Accepts `valid_at`. Needs the viewer role. Every export is written to the audit log. |
 | `GET /v1/connectors` | Discovery connectors with their latest run and count of open drift. Settings are not returned. |
 | `GET /v1/drift?status=` | Drift items that are `open` (default), `accepted`, `dismissed` or `cleared`, each with the business services that rely on what it concerns. Always the present. |

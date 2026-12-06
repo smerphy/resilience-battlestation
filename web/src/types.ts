@@ -372,3 +372,80 @@ export interface IncidentDetail extends Incident {
   notifications: IncidentNotification[];
   deadlines: { initial_due_at?: string; initial_sent_at?: string; final_due_at?: string; final_sent_at?: string };
 }
+
+export type Level = "critical" | "warning" | "good" | "none";
+
+export interface Signal {
+  level: Level;
+  label: string;
+  detail?: string;
+}
+
+export interface ChainItem {
+  id: string;
+  name: string;
+  kind: string;
+  depth: number;
+  hard_path: boolean;
+  attestation: AttestationStatus;
+  level: Level;
+  notes: string[];
+  failing: boolean;
+}
+
+export interface ChainStage {
+  code: string;
+  label: string;
+  items: ChainItem[];
+}
+
+export interface ServiceTest {
+  test_id: string;
+  scenario_id: string;
+  scenario_name: string;
+  test_type: TestType;
+  performed_at: string;
+  status: OutcomeStatus;
+  disruption_seconds?: number;
+  tolerance_seconds?: number;
+}
+
+export interface ServiceIncident {
+  id: string;
+  title: string;
+  severity: Incident["severity"];
+  clock: Clock;
+}
+
+export type SignalColumn = "tolerance" | "testing" | "mapping" | "vulnerabilities" | "remediation" | "incidents";
+
+export interface ServicePosture {
+  registry: RegistryEntry;
+  tolerance_seconds?: number;
+  customer_segments: string[];
+  overall: Level;
+  signals: Record<SignalColumn, Signal>;
+  chain: ChainStage[];
+  mapped: number;
+  attested: number;
+  findings: (Finding & { actions: Remediation[] })[];
+  tests: ServiceTest[];
+  actions: Remediation[];
+  incidents: ServiceIncident[];
+}
+
+export interface SharedDependency {
+  id: string;
+  name: string;
+  kind: string;
+  level: Level;
+  notes: string[];
+  services: string[];
+}
+
+export interface Posture {
+  valid_at: string;
+  services: ServicePosture[];
+  not_designated: { id: string; name: string }[];
+  shared_dependencies: SharedDependency[];
+}

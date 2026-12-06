@@ -45,6 +45,8 @@ Phases 0 to 2 are the minimum useful product.
 | Tenant is fixed per server from configuration | When a second firm is hosted on one instance |
 | Import cannot retire records or correct history | Before first deployment |
 | Projection is rebuilt from the database on every request, including each analysis run; the UI loads the whole graph | When the graph outgrows a few thousand entities |
+| The posture board viewed in the past lists an incident that was open then but has since been resolved without its clock, because the position at that moment is not stored | Before the first export goes to a board |
+| The posture board is recomputed in full on each navigation and every minute | When the graph outgrows a few thousand entities |
 | Common-mode failure of alternatives is caught by simulating a scenario, not by the vulnerability rules. Capacity of a substitute is not modelled | When capacity data has a source |
 | The self-assessment draft omits communications plans and the testing plan | Phase 6 |
 | Exports are regenerated on demand; the generated document is not stored or hashed | Before the first export goes to a board |

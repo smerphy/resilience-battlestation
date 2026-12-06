@@ -37,7 +37,7 @@ export function Registry() {
   return (
     <>
       <div className="page-head">
-        <h1>Service registry</h1>
+        <h1>Designations and tolerances</h1>
         <p className="muted">Business services, their designation as important business services, and impact tolerances.</p>
       </div>
       <LoadState loading={registry.loading && !registry.data} error={registry.error} />
