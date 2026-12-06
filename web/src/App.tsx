@@ -13,6 +13,7 @@ import { ServiceWorkspace } from "./pages/ServiceWorkspace";
 import { LevelIcon } from "./components";
 import { Registry } from "./pages/Registry";
 import { Remediation } from "./pages/Remediation";
+import { ThirdParties } from "./pages/ThirdParties";
 import { Scenarios } from "./pages/Scenarios";
 import { ServiceMap } from "./pages/ServiceMap";
 import type { Me, Taxonomy } from "./types";
@@ -20,6 +21,7 @@ import type { Me, Taxonomy } from "./types";
 type Route = { page: "posture" } | { page: "service"; serviceId: string } | { page: "registry" } | { page: "map"; entityId?: string } | { page: "attestations" } | { page: "findings" } | { page: "discovery" }
   | { page: "scenarios" }
   | { page: "remediation" }
+  | { page: "third-parties" }
   | { page: "incidents"; incidentId?: string };
 
 function parseRoute(hash: string): Route {
@@ -32,6 +34,7 @@ function parseRoute(hash: string): Route {
   if (page === "discovery") return { page: "discovery" };
   if (page === "scenarios") return { page: "scenarios" };
   if (page === "remediation") return { page: "remediation" };
+  if (page === "third-parties") return { page: "third-parties" };
   if (page === "incidents") return { page: "incidents", incidentId: arg || undefined };
   return { page: "posture" };
 }
@@ -150,6 +153,7 @@ const sections: { label: string; links: (Destination & { page: Route["page"] })[
       { page: "scenarios", label: "Scenario testing", hint: "Page", href: "#/scenarios" },
       { page: "remediation", label: "Remediation", hint: "Page", href: "#/remediation" },
       { page: "incidents", label: "Incidents", hint: "Page", href: "#/incidents" },
+      { page: "third-parties", label: "Third parties", hint: "Page", href: "#/third-parties" },
     ],
   },
   {
@@ -271,6 +275,7 @@ function Frame(props: { route: Route; validAt: string | null; setValidAt: (iso: 
           {route.page === "discovery" && <Discovery />}
           {route.page === "scenarios" && <Scenarios />}
           {route.page === "remediation" && <Remediation />}
+          {route.page === "third-parties" && <ThirdParties />}
           {route.page === "incidents" && <Incidents incidentId={route.incidentId} />}
         </main>
       </div>

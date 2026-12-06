@@ -97,6 +97,57 @@ they stay down; without it each entity's own recovery time is used. Changing
 a scenario gives it a new revision. Tests already recorded keep the
 definition they ran.
 
+### Firm and arrangements
+
+```yaml
+firm:
+  legal_name: Halden Vale Bank plc
+  lei: SYNTHHALDENVALE00000
+  frn: "999001"
+  country: GB
+  entity_type: Credit institution
+  competent_authority: Prudential Regulation Authority
+  reporting_currency: GBP
+
+arrangements:
+  - reference: CLD-2023-001
+    provider: tp-stratus-cloud
+    title: Public cloud hosting for production workloads
+    owner: Head of Cloud Platform
+    start_date: 2023-04-01
+    end_date: 2028-03-31
+    material: true
+    materiality_rationale: Both production clusters run on it.
+    ict_service: true
+    ict_service_type: S17
+    service_type: IaaS (Infrastructure)
+    substitutability: highly_complex
+    exit_plan: documented
+```
+
+`firm` replaces the firm profile. An arrangement is identified by its
+`reference`; importing it again replaces its fields, and `provider` (the key
+of a `third_party` entity) cannot change. `title`, `owner` and `start_date`
+are required. The other fields are those of the API, listed with their values
+in `data/synthetic-bank/bank.yaml` and checked on import:
+
+| Field | Values |
+|---|---|
+| `arrangement_type` | `standalone`, `overarching`, `subsequent` (with `overarching_reference`) |
+| `ict_service_type` | `S01` to `S19`, required when `ict_service` is true |
+| `service_type`, `function_category`, `materiality_reasons` | The UK register's list values, from `GET /v1/third-parties/reference` |
+| `cloud_deployment` | `non_cloud`, `public`, `private`, `hybrid` |
+| `reliance` | `not_assessed`, `not_significant`, `low`, `material`, `full` |
+| `substitutability` | `not_assessed`, `easy`, `medium`, `highly_complex`, `not_substitutable` |
+| `reintegration` | `not_assessed`, `easy`, `difficult`, `highly_complex`, `impossible` |
+| `discontinuation_impact`, `data_sensitivity` | `not_assessed`, `low`, `medium`, `high` |
+| `exit_plan` | `none`, `documented`, `tested` (with `exit_plan_tested_on`) |
+| `*_outcome` | `not_done`, `satisfactory`, `non_satisfactory`, `ongoing`; a date is required unless `not_done` |
+| Countries | ISO 3166-1 alpha-2 |
+
+A material arrangement needs a `materiality_rationale`. Arrangements are not
+part of the CSV format.
+
 ## CSV
 
 ```sh

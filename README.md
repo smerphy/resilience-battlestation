@@ -5,7 +5,7 @@ It maps customers and important business services down to the people,
 processes, technology, facilities, information and third parties that deliver
 them, and generates regulatory evidence from that map.
 
-Status: phase 5 of the [roadmap](docs/roadmap.md). The graph loads from YAML or
+Status: phase 6 of the [roadmap](docs/roadmap.md). The graph loads from YAML or
 CSV and can be queried at any point in time. A web UI opens on a posture
 board, one row per important business service, and gives each service a page
 of its own: what it relies on, its weak points, tests, evidence and any open
@@ -18,7 +18,12 @@ A scenario library can be simulated against the map, each test is kept as an
 immutable record, and remediation actions track what tests and analysis find.
 During an incident each important business service is timed against its
 impact tolerance, incidents can arrive from PagerDuty or any tool that posts a
-signed webhook, and regulatory notifications are drafted from the record.
+signed webhook, and regulatory notifications are drafted from the record and
+laid out as the regulators' report form.
+A register of third-party arrangements is read against the map to show what
+is missing, exposure to critical third parties, and the UK register of
+material third-party arrangements and the DORA Register of Information as
+files ready to check and submit.
 
 ## Documents
 
@@ -32,6 +37,7 @@ signed webhook, and regulatory notifications are drafted from the record.
 | [docs/api.md](docs/api.md) | HTTP API reference |
 | [docs/discovery.md](docs/discovery.md) | Connectors, drift and how to configure them |
 | [docs/incidents.md](docs/incidents.md) | Tolerance clocks, reporting deadlines and connecting an incident tool |
+| [docs/third-parties.md](docs/third-parties.md) | The arrangement register, its gaps and the regulatory returns |
 | [docs/roadmap.md](docs/roadmap.md) | Phased delivery plan and risks |
 | [docs/ui.md](docs/ui.md) | How the web UI is organised and why |
 | [docs/adr/](docs/adr/) | Architecture decision records |

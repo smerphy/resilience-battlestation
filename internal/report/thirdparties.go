@@ -301,13 +301,17 @@ func BuildThirdParties(pos Position, arrangements []store.Arrangement) ThirdPart
 			arrangementGaps(a, len(row.Services), today, addGap)
 		}
 		supports := serviceNames(row.Services)
+		rely := "rely"
+		if len(row.Services) == 1 {
+			rely = "relies"
+		}
 		switch {
 		case active == 0 && len(row.Services) > 0 && row.Direct:
 			addGap(GapUnregistered, analysis.SeverityHigh, "No arrangement on the register",
-				fmt.Sprintf("%s rely on %s, and the register holds no active arrangement with it.", supports, row.Name), nil)
+				fmt.Sprintf("%s %s on %s, and the register holds no active arrangement with it.", supports, rely, row.Name), nil)
 		case active == 0 && len(row.Services) > 0:
 			addGap(GapUnmappedFourthPty, analysis.SeverityLow, "Fourth party without an arrangement",
-				fmt.Sprintf("%s rely on %s through another provider. The firm has no contract with it, so its terms are those of the provider in between.", supports, row.Name), nil)
+				fmt.Sprintf("%s %s on %s through another provider. The firm has no contract with it, so its terms are those of the provider in between.", supports, rely, row.Name), nil)
 		case active == 0 && row.Direct:
 			addGap(GapUnregistered, analysis.SeverityMedium, "No arrangement on the register",
 				fmt.Sprintf("%s supplies part of the firm's estate, and the register holds no active arrangement with it.", row.Name), nil)

@@ -60,11 +60,35 @@ is a new record. Nothing is sent from this system. A person submits it and
 records that they did.
 
 The drafts follow the three phases of FCA PS26/2 and PRA PS7/26, which apply
-from 18 March 2027. They are a statement of facts, not the regulators' form:
-the field list of that form has not been checked against the published
-template. Until then, and alongside it, FCA Principle 11 (SUP 15.3) and PRA
-Fundamental Rule 7 apply. The 4-hour deadline for payment service providers is
-not modelled.
+from 18 March 2027. Until then, and alongside it, FCA Principle 11 (SUP 15.3)
+and PRA Fundamental Rule 7 apply. The 4-hour deadline for payment service
+providers is not modelled.
+
+### The report form
+
+The draft is a statement of facts. The report form is the regulators' own
+layout: the 43 fields of the main form in the reporting fields document
+published with the final rules, in order, for the phase asked for.
+
+Each field has a state:
+
+| State | Meaning |
+|---|---|
+| From the record | The incident holds the answer |
+| Suggested: confirm | Derived from the record or the map, for example the function category or the third parties involved. A person confirms it. |
+| To complete | Only a person can answer |
+| Not asked | The field is not required in this phase |
+
+Whether a field is required, conditional or optional in a phase is taken
+from the reporting fields document, with its wording. The form is not stored;
+it is rebuilt from the record each time, and each build is audited as
+`incident.report_form`. The CSV lists number, field, requirement, state and
+value, for a person to carry into RegData or the PRA's channel.
+
+The FCA's shorter standard report (16 fields) is not produced separately; its
+fields are a subset of these. The form's function category list differs from
+the third-party register's by letter case in two values, so the two lists are
+held separately.
 
 ## Connecting an incident tool
 

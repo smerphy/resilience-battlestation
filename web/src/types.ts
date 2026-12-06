@@ -449,3 +449,190 @@ export interface Posture {
   not_designated: { id: string; name: string }[];
   shared_dependencies: SharedDependency[];
 }
+
+export interface FirmProfile {
+  legal_name: string;
+  lei: string;
+  country: string;
+  entity_type: string;
+  competent_authority: string;
+  reporting_currency: string;
+  total_assets: number | null;
+  frn: string;
+  group_frn: string;
+  updated_at?: string;
+  updated_by?: string;
+}
+
+export type Outcome = "not_done" | "satisfactory" | "non_satisfactory" | "ongoing";
+
+/** Everything about an arrangement a person can change. Dates are YYYY-MM-DD, or empty. */
+export interface ArrangementDetail {
+  title: string;
+  description: string;
+  arrangement_type: "standalone" | "overarching" | "subsequent";
+  overarching_reference: string;
+  outsourcing: boolean;
+  intragroup: boolean;
+  ict_service: boolean;
+  ict_service_type: string;
+  material: boolean;
+  materiality_rationale: string;
+  last_assessed: string;
+  start_date: string;
+  end_date: string;
+  next_review: string;
+  notice_days_firm: number | null;
+  notice_days_provider: number | null;
+  governing_law_country: string;
+  service_countries: string[];
+  stores_data: boolean;
+  data_countries: string[];
+  data_sensitivity: "not_assessed" | "low" | "medium" | "high";
+  reliance: "not_assessed" | "not_significant" | "low" | "material" | "full";
+  substitutability: "not_assessed" | "easy" | "medium" | "highly_complex" | "not_substitutable";
+  substitutability_note: string;
+  alternative_providers: "not_assessed" | "yes" | "no";
+  alternative_provider_names: string;
+  reintegration: "not_assessed" | "easy" | "difficult" | "highly_complex" | "impossible";
+  discontinuation_impact: "not_assessed" | "low" | "medium" | "high";
+  exit_plan: "none" | "documented" | "tested";
+  exit_plan_tested_on: string;
+  last_audit: string;
+  annual_cost: number | null;
+  currency: string;
+  owner: string;
+  status: "active" | "terminated";
+  termination_reason: string;
+  service_type: string;
+  cloud_deployment: "non_cloud" | "public" | "private" | "hybrid";
+  service_start_date: string;
+  materiality_reasons: string[];
+  function_category: string;
+  core_to_service: boolean;
+  risk_assessment_date: string;
+  risk_assessment_outcome: Outcome;
+  risk_assessment_note: string;
+  audit_outcome: Outcome;
+  financial_dd_date: string;
+  financial_dd_outcome: Outcome;
+  cyber_dd_date: string;
+  cyber_dd_outcome: Outcome;
+  compliant: boolean;
+  compliance_note: string;
+  smf_signed_off: boolean;
+  governance_committee: string;
+  governance_approved: string;
+}
+
+export interface Arrangement extends ArrangementDetail {
+  id: string;
+  reference: string;
+  provider_entity_id: string;
+  updated_at: string;
+  updated_by: string;
+}
+
+export interface RegisterGap {
+  id: string;
+  type: string;
+  severity: Severity;
+  title: string;
+  detail: string;
+  provider_id: string;
+  provider_name: string;
+  arrangement_id?: string;
+  reference?: string;
+}
+
+export interface ServiceLink {
+  id: string;
+  name: string;
+  hard_path: boolean;
+  depth: number;
+}
+
+export interface EntityRef {
+  id: string;
+  name: string;
+  kind: string;
+}
+
+export interface ProviderRow {
+  id: string;
+  name: string;
+  service: string;
+  lei: string;
+  country: string;
+  parent: string;
+  designated_ctp: boolean;
+  attestation: AttestationStatus;
+  direct: boolean;
+  supplies: EntityRef[];
+  services: ServiceLink[];
+  subcontractors: { id: string; name: string; rank: number; via: string }[];
+  used_by: EntityRef[];
+  arrangements: Arrangement[];
+  gaps: RegisterGap[];
+  level: Level;
+}
+
+export interface ThirdParties {
+  valid_at: string;
+  summary: {
+    providers: number;
+    fourth_parties: number;
+    active_arrangements: number;
+    material: number;
+    designated_ctps: number;
+    services_exposed: number;
+    services_total: number;
+    critical: number;
+    high: number;
+    medium: number;
+    low: number;
+  };
+  providers: ProviderRow[];
+  gaps: RegisterGap[];
+  ctp_exposure: { provider_id: string; provider_name: string; services: ServiceLink[]; through: EntityRef[]; share: number }[];
+  countries: { country: string; service: number; data: number; governing_law: number }[];
+}
+
+export interface ThirdPartyReference {
+  service_types: string[];
+  materiality_reasons: string[];
+  function_categories: string[];
+  ict_service_types: { code: string; label: string }[];
+  financial_entity_types: { code: string; label: string }[];
+  countries: { code: string; name: string }[];
+}
+
+export interface ExportIssue {
+  row: string;
+  field: string;
+  message: string;
+}
+
+export interface ExportCheck {
+  rows?: unknown[][];
+  tables?: { code: string; rows: unknown[][] }[];
+  issues: ExportIssue[];
+  blocking?: boolean;
+}
+
+export interface ReportFormField {
+  number: number;
+  section: string;
+  name: string;
+  requirement: "required" | "optional" | "conditional" | "not_applicable" | "automatic";
+  value: string;
+  state: "filled" | "suggested" | "to_complete" | "not_applicable";
+  note?: string;
+}
+
+export interface ReportForm {
+  phase: NotificationPhase;
+  generated_at: string;
+  fields: ReportFormField[];
+  outstanding: number;
+}

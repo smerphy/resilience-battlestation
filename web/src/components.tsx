@@ -5,6 +5,8 @@ export function Dialog(props: {
   title: string;
   submitLabel: string;
   danger?: boolean;
+  /** A wider dialog, for long forms. */
+  wide?: boolean;
   onClose: () => void;
   /** Resolves to close the dialog; a rejection is shown as the error. */
   onSubmit: () => Promise<void>;
@@ -32,7 +34,7 @@ export function Dialog(props: {
   };
 
   return (
-    <dialog ref={ref} onClose={props.onClose} className="dialog">
+    <dialog ref={ref} onClose={props.onClose} className={props.wide ? "dialog wide" : "dialog"}>
       <form onSubmit={submit}>
         <h2>{props.title}</h2>
         <div className="dialog-body">{props.children}</div>

@@ -24,13 +24,12 @@ continuous evidence, not initial compliance.
 
 | Source | Requirement | Product feature |
 |---|---|---|
-| PRA SS2/21 | Outsourcing and third-party register, materiality, exit plans, concentration risk | Third-party entities, supplier relationships, concentration analysis |
-| Critical Third Parties regime (FSMA 2023, PRA SS6/24, FCA PS24/16) | Obligations fall on designated CTPs, not firms | Tag dependencies on designated CTPs and show aggregate exposure |
-| FCA PS26/2, PRA PS7/26 and SS1/26 (final rules published 18 March 2026, in force 18 March 2027) | Operational incident reporting in initial, intermediate and final phases; structured third-party reporting | Reporting decision and deadlines per incident, notification drafts; register export in phase 6 |
+| PRA SS2/21 | Outsourcing and third-party register, materiality, exit plans, concentration risk | Third-party entities, the arrangement register with materiality, substitutability and exit plans, register gaps, concentration analysis ([third-parties.md](third-parties.md)) |
+| Critical Third Parties regime (FSMA 2023, PRA SS6/24, FCA PS24/16) | Obligations fall on designated CTPs, not firms | A flag on the provider; share of important business services relying on each designated CTP, directly or through another provider |
+| FCA PS26/2, PRA PS7/26 and SS1/26 (final rules published 18 March 2026, in force 18 March 2027) | Operational incident reporting in initial, intermediate and final phases; structured third-party reporting | Reporting decision and deadlines per incident, notification drafts, the 43-field report form per phase, and the register of material third-party arrangements in the template's layout |
 
-**Open item:** check the notification drafts against the published reporting
-template and guidance (FG26/3, SS1/26), and confirm whether the firm reports
-as standard or enhanced, before 18 March 2027. Until that date FCA Principle
+**Open item:** confirm whether the firm reports to the FCA as standard or
+enhanced before 18 March 2027. Until that date FCA Principle
 11 (SUP 15.3) and PRA Fundamental Rule 7 govern incident notification, and
 they continue to apply afterwards.
 
@@ -38,7 +37,7 @@ they continue to apply afterwards.
 
 | Source | Relevance | Product feature |
 |---|---|---|
-| DORA (EU 2022/2554) | Firms with EU entities | Register of Information export, ICT incident classification |
+| DORA (EU 2022/2554) | Firms with EU entities | Register of Information export as the EBA's plain-csv package. ICT incident classification is not built. |
 | FCA Consumer Duty | Customer harm, vulnerable customers | Customer segment modelling, harm lens on analysis output |
 | SM&CR | Individual accountability (for example SMF24) | Accountable executive on each IBS |
 | CBEST, STAR-FS | Threat-led testing | Record as scenario test evidence |

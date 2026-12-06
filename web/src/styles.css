@@ -302,7 +302,9 @@ button {
   font: inherit;
   color: inherit;
 }
+input:not([type]),
 input[type="text"],
+input[type="date"],
 input[type="password"],
 input[type="number"],
 input[type="datetime-local"],
@@ -1486,4 +1488,125 @@ a.badge.incident-alert {
 }
 .palette .palette-empty {
   cursor: default;
+}
+
+/* Third parties */
+.dialog.wide {
+  width: min(880px, calc(100vw - 32px));
+}
+.form-section {
+  border: 0;
+  border-top: 1px solid var(--border);
+  padding: 12px 0 0;
+  margin: 0 0 8px;
+  min-width: 0;
+}
+.form-section legend {
+  padding: 0 8px 0 0;
+  font-weight: 650;
+}
+.form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0 12px;
+  align-items: start;
+}
+.field select,
+.field input,
+.field textarea {
+  max-width: 100%;
+  min-width: 0;
+}
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin-bottom: 12px;
+}
+.checks.column {
+  flex-direction: column;
+  margin-bottom: 0;
+}
+.check {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.check input {
+  margin-top: 3px;
+  flex: none;
+}
+.gap-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.provider-name {
+  font-weight: 600;
+  text-align: left;
+}
+.detail-row > td {
+  background: var(--surface-2, var(--surface-1));
+  padding: 12px 16px 16px;
+}
+.provider-detail {
+  display: grid;
+  gap: 12px;
+}
+.facts {
+  display: grid;
+  grid-template-columns: minmax(140px, max-content) 1fr;
+  gap: 4px 16px;
+  margin: 0;
+}
+.facts dt {
+  color: var(--text-secondary);
+}
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.return-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 12px;
+  margin: 12px 0;
+  align-items: start;
+}
+.return-card h3,
+.report-form h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+.issue-list {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.report-form {
+  border-top: 1px solid var(--border);
+  margin-top: 16px;
+  padding-top: 12px;
+}
+.report-form-table .not-asked td {
+  color: var(--text-secondary);
+}
+.form-value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.badge.form-filled {
+  background: var(--status-good-bg);
+}
+.badge.form-suggested,
+.badge.form-to_complete {
+  background: var(--status-warning-bg);
+}
+@media (max-width: 700px) {
+  .facts {
+    grid-template-columns: 1fr;
+  }
 }

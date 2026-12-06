@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { request, useApp, useLoad } from "../api";
 import { Dialog, Field, LoadState } from "../components";
+import { ReportFormPanel } from "./ReportForm";
 import { formatDateTime, formatDuration, humanise } from "../format";
 import type {
   Clock,
@@ -461,6 +462,7 @@ function IncidentPage(props: { id: string }) {
           Drafts set out the facts held here for a person to check and complete. Nothing is sent from this system. The new
           reporting rules (FCA PS26/2, PRA PS7/26) apply from 18 March 2027.
         </p>
+        <ReportFormPanel incidentId={d.id} />
       </div>
 
       {(closed || d.status === "resolved") && (

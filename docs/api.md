@@ -136,6 +136,8 @@ recorded later.
 | `POST /v1/incidents/{id}/notifications` | editor | `phase` is `initial`, `intermediate` or `final`. Stores a draft and returns `201` with `id` and `content`. |
 | `POST /v1/incidents/{id}/notifications/{notification}/sent` | editor | `sent_to`, optional `at`. Records that the draft was submitted elsewhere. |
 
+| `POST /v1/incidents/{id}/report-form?phase=&format=` | editor | The regulators' report form for `initial`, `intermediate` or `final`, as `json` (default) or `csv`. Not stored. Audited. |
+
 Each clock in `position.clocks` has `state` (`breached`, `approaching`,
 `no_tolerance`, `within`, `degraded`), `confirmed`, `ongoing`,
 `elapsed_seconds`, `tolerance_seconds`, `remaining_seconds` and `breach_at`.
@@ -145,6 +147,23 @@ Webhooks from incident tools are at `/hooks/incidents/pagerduty` and
 `/hooks/incidents/generic`. They take a signature, not a bearer token, and
 return `202` with an `outcome` of `created`, `updated`, `duplicate` or
 `ignored`. See [incidents.md](incidents.md).
+
+### Third parties
+
+| Route | Role | Effect |
+|---|---|---|
+| `GET /v1/third-parties` | viewer | `summary`, `providers` (each with services, arrangements and gaps), `gaps` worst first, `ctp_exposure` and `countries`. The map is read at `valid_at`; arrangements are the present ones. |
+| `GET /v1/third-parties/reference` | viewer | The permitted values: service types, function categories, reasons for materiality, ICT service types, entity types and countries. |
+| `POST /v1/arrangements` | editor | `reference`, `provider_entity_id` and the arrangement's fields. Returns `201` with `id`. `409` if the reference is in use. |
+| `PUT /v1/arrangements/{id}` | editor | Replaces the arrangement's fields. The reference and provider do not change. |
+| `GET /v1/firm-profile` | viewer | The firm as it identifies itself in returns. `404` until one is saved. |
+| `PUT /v1/firm-profile` | editor | Saves it. |
+| `POST /v1/third-parties/uk-register?format=&submission=` | editor | The UK register of material third-party arrangements as `csv` (default) or `json` with issues. `submission` is the submission number in the header. Audited. |
+| `POST /v1/third-parties/dora-register?format=` | editor | The DORA Register of Information as a `zip` package (default) or `json` with tables and issues. Audited. |
+
+Field names and values are in [third-parties.md](third-parties.md) and
+[import-format.md](import-format.md). Exports are `POST` because each one
+writes to the audit log.
 
 ## Examples
 

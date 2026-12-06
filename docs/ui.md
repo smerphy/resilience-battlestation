@@ -12,6 +12,7 @@ service, not the way in.
 | Service page | `#/service/{id}` | What does this service rely on, where is it weak, and is it inside tolerance right now? |
 | Service map | `#/map/{id}` | What relies on what? The graph, focused on any entity. |
 | Vulnerabilities, Scenario testing, Remediation, Incidents | | Work across all services. |
+| Third parties | `#/third-parties` | Which providers do services rely on, what does the register say about each, what is missing, and what would go in the returns? |
 | Designations and tolerances, Attestations, Discovery | | The records behind the board. |
 
 Navigation is a sidebar: the posture board, each important business service
